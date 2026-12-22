@@ -68,6 +68,35 @@ void main() {
       expect(r.merged.single.leitnerBox, 5);
       expect(r.toUpsert, isEmpty); // rien n'a changé vs le distant
     });
+
+    test('même id avec réponse modifiée fusionne en une carte', () {
+      final local = [
+        card(
+          id: 'X',
+          answer: 'Nouvelle réponse',
+          triggers: ['indice local'],
+          updatedAt: 300,
+          history: [event(20)],
+        ),
+      ];
+      final remote = [
+        card(
+          id: 'X',
+          answer: 'Ancienne réponse',
+          triggers: ['indice distant'],
+          updatedAt: 200,
+          history: [event(10)],
+        ),
+      ];
+
+      final result = reconcileCards(local: local, remote: remote);
+
+      expect(result.merged, hasLength(1));
+      expect(result.merged.single.answer, 'Nouvelle réponse');
+      expect(result.merged.single.triggers, ['indice local', 'indice distant']);
+      expect(result.merged.single.history.map((item) => item.at), [10, 20]);
+      expect(result.toUpsert.map((item) => item.id), ['X']);
+    });
   });
 
   group('poussée du local manquant', () {

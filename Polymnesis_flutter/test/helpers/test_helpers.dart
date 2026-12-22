@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:polymnesis/models/models.dart';
 import 'package:polymnesis/providers/card_provider.dart';
+import 'package:polymnesis/services/card_sync_client.dart';
 
 /// Clés de stockage — doivent refléter les constantes privées de [StorageService].
 const String kCardsKey = 'polymnesis-cards';
@@ -27,6 +28,9 @@ FlashCard buildCard({
   int? createdAt,
   int leitnerBox = 1,
   int? nextReviewAt,
+  List<String> acceptedAnswers = const [],
+  int? updatedAt,
+  int? deletedAt,
   List<CardEvent>? history,
 }) {
   final created = createdAt ?? 1000;
@@ -38,6 +42,9 @@ FlashCard buildCard({
     createdAt: created,
     leitnerBox: leitnerBox,
     nextReviewAt: nextReviewAt ?? created,
+    acceptedAnswers: acceptedAnswers,
+    updatedAt: updatedAt,
+    deletedAt: deletedAt,
     history: history ?? const [],
   );
 }
@@ -48,8 +55,7 @@ CardEvent buildEvent({
   int fromBox = 1,
   int toBox = 2,
   int at = 1000,
-}) =>
-    CardEvent(type: type, fromBox: fromBox, toBox: toBox, at: at);
+}) => CardEvent(type: type, fromBox: fromBox, toBox: toBox, at: at);
 
 /// Millisecondes depuis l'époque pour `now + days` (jours peut être négatif).
 ///
@@ -110,8 +116,8 @@ class FakeNotificationsPlatform extends FlutterLocalNotificationsPlatform
   Future<void> cancelAll() async {}
 
   @override
-  Future<List<PendingNotificationRequest>> pendingNotificationRequests() async =>
-      <PendingNotificationRequest>[];
+  Future<List<PendingNotificationRequest>>
+  pendingNotificationRequests() async => <PendingNotificationRequest>[];
 }
 
 /// Installe la [FakeNotificationsPlatform] comme instance globale du plugin.
@@ -127,12 +133,71 @@ void installFakeNotifications() {
 /// Appelez [seedPrefs] avant si vous voulez un jeu de cartes connu. Sans seed,
 /// le provider charge les [initialCards] (4 cartes) au premier lancement.
 Future<CardProvider> makeInitializedProvider({
+  CardSyncClient? syncClient,
   Future<bool> Function(List<FlashCard>)? upsertPendingReviews,
 }) async {
-  final provider =
-      CardProvider(upsertPendingReviews: upsertPendingReviews);
+  final provider = CardProvider(
+    syncClient: syncClient,
+    upsertPendingReviews: upsertPendingReviews,
+  );
   await provider.initialize();
   return provider;
+}
+
+class FakeCardSyncClient implements CardSyncClient {
+  bool ready = false;
+  bool upsertCardsSucceeds = true;
+  bool upsertSettingsSucceeds = true;
+  bool fetchSettingsSucceeds = true;
+  List<FlashCard> remoteCards = [];
+  List<List<FlashCard>> upsertedCards = [];
+  List<FlashCard> upsertedSingles = [];
+  List<SyncedSettings> upsertedSettings = [];
+  List<DateTime?> fetchCursors = [];
+  int settingsFetchCalls = 0;
+  SyncedSettings? remoteSettings;
+  List<FlashCard>? Function(DateTime? updatedSince)? onFetchRemoteCards;
+
+  @override
+  bool get isReady => ready;
+
+  @override
+  Future<bool> reinitialize(SyncCredentials credentials) async {
+    ready = credentials.enabled && credentials.isConfigured;
+    return ready;
+  }
+
+  @override
+  Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince}) async {
+    fetchCursors.add(updatedSince);
+    return onFetchRemoteCards?.call(updatedSince) ?? remoteCards;
+  }
+
+  @override
+  Future<bool> upsertCard(FlashCard card) async {
+    upsertedSingles.add(card);
+    return upsertCardsSucceeds;
+  }
+
+  @override
+  Future<bool> upsertCards(List<FlashCard> cards) async {
+    upsertedCards.add(List.unmodifiable(cards));
+    return upsertCardsSucceeds;
+  }
+
+  @override
+  Future<UserSettingsFetchResult> fetchUserSettings() async {
+    settingsFetchCalls++;
+    return fetchSettingsSucceeds
+        ? UserSettingsFetchResult.success(remoteSettings)
+        : const UserSettingsFetchResult.failure();
+  }
+
+  @override
+  Future<bool> upsertUserSettings(SyncedSettings settings) async {
+    upsertedSettings.add(settings);
+    return upsertSettingsSucceeds;
+  }
 }
 
 /// Exécute [body] en supprimant toute sortie `print`.
@@ -144,7 +209,9 @@ T silencePrints<T>(T Function() body) {
   return runZoned(
     body,
     zoneSpecification: ZoneSpecification(
-      print: (self, parent, zone, line) {/* sortie avalée volontairement */},
+      print: (self, parent, zone, line) {
+        /* sortie avalée volontairement */
+      },
     ),
   );
 }
@@ -157,8 +224,6 @@ Widget wrapWithProvider(Widget child, {CardProvider? provider}) {
   final p = provider ?? CardProvider();
   return ChangeNotifierProvider<CardProvider>.value(
     value: p,
-    child: MaterialApp(
-      home: Scaffold(body: child),
-    ),
+    child: MaterialApp(home: Scaffold(body: child)),
   );
 }

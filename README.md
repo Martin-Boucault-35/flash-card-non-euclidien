@@ -90,7 +90,10 @@ La CI relance `analyze` + `test` sur chaque Pull Request.
 
 Optionnelle, via un projet **Supabase** gratuit (table `cards`). Renseigne *Project URL*
 et *anon key* dans les paramètres de l'app pour activer la sync (et retrouver tes cartes
-sur un autre appareil). La réconciliation fusionne local et cloud sans créer de doublon.
+sur un autre appareil). Le premier passage restaure toutes les cartes; les suivants ne
+récupèrent que celles modifiées depuis le dernier passage réussi. En cas d'échec, le
+curseur n'avance pas et les changements sont retentés au prochain passage. Les révisions
+faites hors ligne restent locales jusqu'à leur envoi explicite depuis l'onglet Sync.
 
 ## 🗄️ Archive des quiz (backup)
 
