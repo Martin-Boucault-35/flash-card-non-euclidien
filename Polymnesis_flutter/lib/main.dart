@@ -151,6 +151,8 @@ class _MainScreenState extends State<MainScreen> {
         await provider.refreshImportedDays();
         return provider.importedDays;
       },
+      pendingReviewEvents: provider.pendingReviewEvents,
+      onSyncPendingReviews: provider.syncPendingReviews,
     );
   }
 

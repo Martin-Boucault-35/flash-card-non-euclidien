@@ -77,6 +77,12 @@ class LtdsImportResult {
 
 /// Provider principal pour la gestion des cartes et de la synchronisation
 class CardProvider extends ChangeNotifier {
+  CardProvider({
+    Future<bool> Function(List<FlashCard>)? upsertPendingReviews,
+  }) : _upsertPendingReviews = upsertPendingReviews;
+
+  final Future<bool> Function(List<FlashCard>)? _upsertPendingReviews;
+
   List<FlashCard> _cards = [];
   SyncCredentials _syncCredentials = SyncCredentials();
   LeitnerSettings _leitnerSettings = LeitnerSettings();
@@ -99,6 +105,15 @@ class CardProvider extends ChangeNotifier {
   // Getters
   List<FlashCard> get cards =>
       List.unmodifiable(_cards.where((card) => card.deletedAt == null));
+  List<CardEvent> get pendingReviewEvents {
+    final events = _cards
+        .expand((card) => card.history)
+        .where((event) => event.pendingManualSync)
+        .toList()
+      ..sort((a, b) => a.at.compareTo(b.at));
+    return List.unmodifiable(events);
+  }
+  int get pendingReviewCount => pendingReviewEvents.length;
   SyncCredentials get syncCredentials => _syncCredentials;
   LeitnerSettings get leitnerSettings => _leitnerSettings;
   LtdsSettings get ltdsSettings => _ltdsSettings;
@@ -224,16 +239,16 @@ class CardProvider extends ChangeNotifier {
   /// Vrai si [c] est une carte de démo NON modifiée (à ne pas pousser au cloud).
   bool _isPristineSeed(FlashCard c) {
     if (c.deletedAt != null) return false;
+    if (c.history.any((event) => event.pendingManualSync)) return false;
     final seed = _seedById[c.id];
     if (seed == null) return false;
     return seed.answer == c.answer && listEquals(seed.triggers, c.triggers);
   }
 
-  /// Réconcilie local ⇄ Supabase, sans perte ni doublon (dédup par réponse).
-  ///
-  /// Tire les cartes distantes, fusionne avec le local (union des triggers /
-  /// réponses acceptées, la plus récente gagne pour la boîte Leitner), pousse le
-  /// résultat et supprime les doublons distants. Idempotent.
+  bool _hasPendingReviews(FlashCard card) =>
+      card.history.any((event) => event.pendingManualSync);
+
+  /// Réconcilie local ⇄ Supabase sans envoyer les révisions en attente.
   Future<void> performSync() async {
     if (!_syncCredentials.enabled) return;
     if (!SupabaseService.isReady) {
@@ -249,12 +264,57 @@ class CardProvider extends ChangeNotifier {
     try {
       final remoteCards = await SupabaseService.fetchRemoteCards();
       if (remoteCards != null) {
+        final localSnapshot = List<FlashCard>.from(_cards);
+        final remoteById = {for (final card in remoteCards) card.id: card};
+        final remoteEventIds = remoteCards
+            .expand((card) => card.history)
+            .map((event) => event.eventId)
+            .whereType<String>()
+            .toSet();
+        final pendingByCardId = <String, List<CardEvent>>{};
+        final localForSync = localSnapshot.map((card) {
+          final pending =
+              card.history.where((event) => event.pendingManualSync).toList();
+          if (pending.isEmpty) return card;
+
+          final waiting = pending
+              .where((event) => !remoteEventIds.contains(event.eventId))
+              .toList();
+          final alreadySynced = pending
+              .where((event) => remoteEventIds.contains(event.eventId))
+              .map((event) => event.copyWith(pendingManualSync: false));
+          final history = [
+            ...card.history.where((event) => !event.pendingManualSync),
+            ...alreadySynced,
+          ];
+          final remote = remoteById[card.id];
+
+          if (waiting.isEmpty) {
+            return card.copyWith(history: history);
+          }
+
+          pendingByCardId[card.id] = waiting;
+          final firstPending = waiting.first;
+          return card.copyWith(
+            leitnerBox: remote?.leitnerBox ?? firstPending.fromBox,
+            nextReviewAt: remote?.nextReviewAt ??
+                firstPending.previousNextReviewAt ??
+                card.nextReviewAt,
+            history: history,
+          );
+        }).toList();
+
         final result = reconcileCards(
-          local: _cards,
+          local: localForSync,
           remote: remoteCards,
-          isPristineSeed: _isPristineSeed,
+          isPristineSeed: (card) =>
+              !pendingByCardId.containsKey(card.id) && _isPristineSeed(card),
         );
-        _cards = result.merged;
+        _cards = _restorePendingReviews(
+          result.merged,
+          localSnapshot,
+          pendingByCardId,
+        );
         await StorageService.saveCards(_cards);
 
         var writesSucceeded = true;
@@ -276,6 +336,87 @@ class CardProvider extends ChangeNotifier {
 
     _isSyncing = false;
     notifyListeners();
+  }
+
+  List<FlashCard> _restorePendingReviews(
+    List<FlashCard> reconciled,
+    List<FlashCard> localSnapshot,
+    Map<String, List<CardEvent>> pendingByCardId,
+  ) {
+    if (pendingByCardId.isEmpty) return reconciled;
+    final localById = {for (final card in localSnapshot) card.id: card};
+
+    return reconciled.map((card) {
+      final original = localById[card.id];
+      final pending = pendingByCardId[card.id];
+      if (original == null || pending == null || pending.isEmpty) return card;
+
+      final events = <String, CardEvent>{
+        for (final event in [...card.history, ...pending]) event.dedupKey: event,
+      }.values.toList()
+        ..sort((a, b) => a.at.compareTo(b.at));
+      return card.copyWith(
+        leitnerBox: original.leitnerBox,
+        nextReviewAt: original.nextReviewAt,
+        history: events,
+      );
+    }).toList();
+  }
+
+  /// Envoie les révisions après confirmation explicite de l'utilisateur.
+  Future<bool> syncPendingReviews() async {
+    if (pendingReviewEvents.isEmpty) return true;
+    if (!_syncCredentials.enabled ||
+        (!SupabaseService.isReady && _upsertPendingReviews == null) ||
+        _isSyncing) {
+      _syncError = true;
+      notifyListeners();
+      return false;
+    }
+
+    _isSyncing = true;
+    _syncError = false;
+    notifyListeners();
+
+    var succeeded = false;
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final cardsToSync = _cards
+          .where((card) =>
+              card.history.any((event) => event.pendingManualSync))
+          .map((card) => card.copyWith(
+                updatedAt: now > card.updatedAt ? now : card.updatedAt,
+                history: card.history
+                    .map((event) => event.pendingManualSync
+                        ? event.copyWith(pendingManualSync: false)
+                        : event)
+                    .toList(),
+              ))
+          .toList();
+
+      succeeded = await (_upsertPendingReviews ?? SupabaseService.upsertCards)(
+        cardsToSync,
+      );
+      if (!succeeded) {
+        _syncError = true;
+        return false;
+      }
+
+      final syncedById = {for (final card in cardsToSync) card.id: card};
+      _cards = _cards
+          .map((card) => syncedById[card.id] ?? card)
+          .toList();
+      await StorageService.saveCards(_cards);
+    } catch (e) {
+      debugPrint('Pending review sync error: $e');
+      _syncError = true;
+      return false;
+    } finally {
+      _isSyncing = false;
+      notifyListeners();
+    }
+
+    return succeeded;
   }
 
   /// Enveloppe locale des réglages synchronisés (#42).
@@ -363,11 +504,15 @@ class CardProvider extends ChangeNotifier {
     await StorageService.saveCards(_cards);
 
     if (_syncCredentials.enabled) {
-      _isSyncing = true;
-      notifyListeners();
-      final synced = await SupabaseService.upsertCard(stamped);
-      if (!synced) _syncError = true;
-      _isSyncing = false;
+      if (_hasPendingReviews(stamped)) {
+        await performSync();
+      } else {
+        _isSyncing = true;
+        notifyListeners();
+        final synced = await SupabaseService.upsertCard(stamped);
+        if (!synced) _syncError = true;
+        _isSyncing = false;
+      }
     }
 
     notifyListeners();
@@ -405,11 +550,15 @@ class CardProvider extends ChangeNotifier {
     await StorageService.saveCards(_cards);
 
     if (_syncCredentials.enabled) {
-      _isSyncing = true;
-      notifyListeners();
-      final synced = await SupabaseService.upsertCard(deleted);
-      _isSyncing = false;
-      if (!synced) _syncError = true;
+      if (_hasPendingReviews(deleted)) {
+        await performSync();
+      } else {
+        _isSyncing = true;
+        notifyListeners();
+        final synced = await SupabaseService.upsertCard(deleted);
+        _isSyncing = false;
+        if (!synced) _syncError = true;
+      }
     }
 
     notifyListeners();
@@ -511,10 +660,44 @@ class CardProvider extends ChangeNotifier {
   FlashCard _liveCard(FlashCard card) =>
       _cards.firstWhere((c) => c.id == card.id, orElse: () => card);
 
+  Future<void> _saveReviewLocally(FlashCard card) async {
+    final index = _cards.indexWhere((current) => current.id == card.id);
+    if (index == -1 || _cards[index].deletedAt != null) return;
+    _cards[index] = card;
+    await StorageService.saveCards(_cards);
+    notifyListeners();
+  }
+
+  CardEvent _pendingReviewEvent({
+    required FlashCard card,
+    required CardEventType type,
+    required int toBox,
+    required int at,
+    List<String>? reviewedTriggers,
+  }) {
+    return CardEvent(
+      type: type,
+      fromBox: card.leitnerBox,
+      toBox: toBox,
+      at: at,
+      eventId: const Uuid().v4(),
+      cardId: card.id,
+      reviewedTriggers: List.unmodifiable(reviewedTriggers ?? card.triggers),
+      expectedAnswer: card.answer,
+      previousNextReviewAt: card.nextReviewAt,
+      pendingManualSync: true,
+    );
+  }
+
   /// Met à jour une carte après une bonne réponse
   /// [easy] = true si répondu en <10s → +2 boîtes, sinon +1
-  Future<void> leitnerCorrect(FlashCard card, {bool easy = false}) async {
+  Future<void> leitnerCorrect(
+    FlashCard card, {
+    bool easy = false,
+    List<String>? reviewedTriggers,
+  }) async {
     final live = _liveCard(card);
+    if (live.deletedAt != null) return;
     final step = easy ? 2 : 1;
     final newBox = (live.leitnerBox + step).clamp(1, _leitnerSettings.boxCount + 1);
     final nextReview = newBox > _leitnerSettings.boxCount
@@ -526,36 +709,43 @@ class CardProvider extends ChangeNotifier {
       nextReviewAt: nextReview,
       history: [
         ...live.history,
-        CardEvent(
+        _pendingReviewEvent(
+          card: live,
           type: easy ? CardEventType.correctFast : CardEventType.correct,
-          fromBox: live.leitnerBox,
           toBox: newBox,
           at: DateTime.now().millisecondsSinceEpoch,
+          reviewedTriggers: reviewedTriggers,
         ),
       ],
     );
-    await saveCard(updated);
+    await _saveReviewLocally(updated);
   }
 
   /// Met à jour une carte après une mauvaise réponse (recule d'une boîte).
   /// [skipped] = true si la question a été passée (plutôt que mal répondue).
-  Future<void> leitnerIncorrect(FlashCard card, {bool skipped = false}) async {
+  Future<void> leitnerIncorrect(
+    FlashCard card, {
+    bool skipped = false,
+    List<String>? reviewedTriggers,
+  }) async {
     final live = _liveCard(card);
+    if (live.deletedAt != null) return;
     final newBox = (live.leitnerBox - 1).clamp(1, _leitnerSettings.boxCount);
     final updated = live.copyWith(
       leitnerBox: newBox,
       nextReviewAt: _leitnerSettings.computeNextReview(newBox),
       history: [
         ...live.history,
-        CardEvent(
+        _pendingReviewEvent(
+          card: live,
           type: skipped ? CardEventType.skipped : CardEventType.wrong,
-          fromBox: live.leitnerBox,
           toBox: newBox,
           at: DateTime.now().millisecondsSinceEpoch,
+          reviewedTriggers: reviewedTriggers,
         ),
       ],
     );
-    await saveCard(updated);
+    await _saveReviewLocally(updated);
   }
 
   /// Met à jour les paramètres Leitner
@@ -658,8 +848,16 @@ class CardProvider extends ChangeNotifier {
 
     await StorageService.saveCards(_cards);
     if (_syncCredentials.enabled) {
-      final synced = await SupabaseService.upsertCards(changed);
-      if (!synced) _syncError = true;
+      if (changed.any(_hasPendingReviews) && !_isSyncing) {
+        await performSync();
+      } else {
+        final safeChanged =
+            changed.where((card) => !_hasPendingReviews(card)).toList();
+        if (safeChanged.isNotEmpty) {
+          final synced = await SupabaseService.upsertCards(safeChanged);
+          if (!synced) _syncError = true;
+        }
+      }
     }
   }
 
@@ -838,15 +1036,19 @@ class CardProvider extends ChangeNotifier {
     if (changed.isNotEmpty) {
       await StorageService.saveCards(_cards);
       if (_syncCredentials.enabled) {
-        _isSyncing = true;
-        notifyListeners();
-        var writesSucceeded = true;
-        for (final card in changed.values) {
-          final synced = await SupabaseService.upsertCard(card);
-          writesSucceeded = synced && writesSucceeded;
+        if (changed.values.any(_hasPendingReviews)) {
+          await performSync();
+        } else {
+          _isSyncing = true;
+          notifyListeners();
+          var writesSucceeded = true;
+          for (final card in changed.values) {
+            final synced = await SupabaseService.upsertCard(card);
+            writesSucceeded = synced && writesSucceeded;
+          }
+          if (!writesSucceeded) _syncError = true;
+          _isSyncing = false;
         }
-        if (!writesSucceeded) _syncError = true;
-        _isSyncing = false;
       }
     }
 

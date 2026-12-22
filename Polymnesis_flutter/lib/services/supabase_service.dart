@@ -107,7 +107,7 @@ class SupabaseService {
     try {
       await _client!.from('cards').upsert({
         'id': card.id,
-        'data': card.toJson(),
+        'data': card.toSyncJson(),
         'updated_at': DateTime.now().toIso8601String(),
       });
       return true;
@@ -125,7 +125,11 @@ class SupabaseService {
       final now = DateTime.now().toIso8601String();
       await _client!.from('cards').upsert(
             cards
-                .map((c) => {'id': c.id, 'data': c.toJson(), 'updated_at': now})
+                .map((c) => {
+                      'id': c.id,
+                      'data': c.toSyncJson(),
+                      'updated_at': now,
+                    })
                 .toList(),
           );
       return true;

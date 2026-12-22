@@ -97,7 +97,7 @@ class _DailyGameScreenState extends State<DailyGameScreen> {
     });
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
     if (_feedback != _FeedbackState.idle) return;
 
     final currentCard = _queue[_currentIndex];
@@ -127,12 +127,16 @@ class _DailyGameScreenState extends State<DailyGameScreen> {
         }
       });
       // Bonne réponse -> monte de +2 (facile) ou +1 (dur). On évite le saut direct vers maîtrisé.
-      provider.leitnerCorrect(currentCard, easy: useEasyStep);
+      await provider.leitnerCorrect(
+        currentCard,
+        easy: useEasyStep,
+        reviewedTriggers: _reviewedTriggers,
+      );
       Future.delayed(const Duration(milliseconds: 1500), _nextCard);
     } else {
       final provider = context.read<CardProvider>();
       setState(() => _feedback = _FeedbackState.wrong);
-      Future.delayed(const Duration(milliseconds: 3000), () {
+      Future.delayed(const Duration(milliseconds: 3000), () async {
         if (!isLastTrigger) {
           // Mauvaise réponse mais encore des triggers -> trigger suivant
           setState(() {
@@ -142,7 +146,10 @@ class _DailyGameScreenState extends State<DailyGameScreen> {
         } else {
           // Mauvaise réponse au dernier trigger -> recule d'une boîte
           _failedTodayIds.add(currentCard.id);
-          provider.leitnerIncorrect(currentCard);
+          await provider.leitnerIncorrect(
+            currentCard,
+            reviewedTriggers: _reviewedTriggers,
+          );
           // Réinsérer la carte à la fin de la queue
           _reinsertCard(currentCard);
           _nextCard();
@@ -156,6 +163,9 @@ class _DailyGameScreenState extends State<DailyGameScreen> {
     _queue.add(card);
   }
 
+  List<String> get _reviewedTriggers =>
+      _currentCardShuffledTriggers.take(_currentTriggerIndex + 1).toList();
+
   void _handleNextTrigger() {
     final isLastTrigger = _currentTriggerIndex >= _currentCardShuffledTriggers.length - 1;
     if (!isLastTrigger) {
@@ -166,17 +176,23 @@ class _DailyGameScreenState extends State<DailyGameScreen> {
     }
   }
 
-  void _handleSkip() {
+  Future<void> _handleSkip() async {
     final currentCard = _queue[_currentIndex];
     final provider = context.read<CardProvider>();
     setState(() => _feedback = _FeedbackState.skipped);
     _failedTodayIds.add(currentCard.id);
-    provider.leitnerIncorrect(currentCard, skipped: true);
+    await provider.leitnerIncorrect(
+      currentCard,
+      skipped: true,
+      reviewedTriggers: _reviewedTriggers,
+    );
     _reinsertCard(currentCard);
-    Future.delayed(const Duration(milliseconds: 3000), _nextCard);
+    Future.delayed(const Duration(milliseconds: 3000), () async {
+      await _nextCard();
+    });
   }
 
-  void _nextCard() {
+  Future<void> _nextCard() async {
     if (_currentIndex < _queue.length - 1) {
       final nextCard = _queue[_currentIndex + 1];
       setState(() {
@@ -188,7 +204,7 @@ class _DailyGameScreenState extends State<DailyGameScreen> {
         _cardStartTime = DateTime.now();
       });
     } else {
-      context.read<CardProvider>().markDailyCompleted();
+      await context.read<CardProvider>().markDailyCompleted();
       setState(() => _state = _DailyState.finished);
     }
   }

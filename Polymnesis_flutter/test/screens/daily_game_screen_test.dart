@@ -204,6 +204,62 @@ void main() {
   });
 
   group('DailyGameScreen - échec puis reprise', () {
+    testWidgets('seul le résultat final capture les indices affichés dans l’ordre',
+        (tester) async {
+      seedPrefs(cards: [
+        buildCard(
+          id: 'solo',
+          answer: 'Paris',
+          triggers: const ['Indice A', 'Indice B'],
+          leitnerBox: 3,
+          nextReviewAt: 1000,
+        ),
+      ]);
+      final provider = await makeInitializedProvider();
+
+      await tester.pumpWidget(
+        wrapWithProvider(const DailyGameScreen(), provider: provider),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Commencer la révision'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Commencer la révision'));
+      await tester.pump();
+
+      final firstTrigger = find.text('Indice A').evaluate().isNotEmpty
+          ? 'Indice A'
+          : 'Indice B';
+      await tester.enterText(find.byType(TextField), 'Lyon');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3100));
+
+      expect(provider.pendingReviewCount, 0);
+      final secondTrigger =
+          firstTrigger == 'Indice A' ? 'Indice B' : 'Indice A';
+      expect(find.text(secondTrigger), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Marseille');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3100));
+
+      final review = provider.pendingReviewEvents.single;
+      expect(review.type, CardEventType.wrong);
+      expect(review.expectedAnswer, 'Paris');
+      expect(review.reviewedTriggers, [firstTrigger, secondTrigger]);
+
+      await tester.enterText(find.byType(TextField), 'Paris');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pumpAndSettle();
+      expect(find.text('Révision Terminée !'), findsOneWidget);
+    });
+
     testWidgets(
       'mauvaise réponse : recul de boîte (-1) et carte ré-insérée, puis reprise correcte termine la session',
       (tester) async {

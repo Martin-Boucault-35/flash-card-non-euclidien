@@ -416,6 +416,116 @@ void main() {
           CardEventType.skipped);
     });
 
+    test('les révisions répétées restent en attente après redémarrage', () async {
+      seedPrefs(cards: [
+        buildCard(
+          id: 'a',
+          answer: 'Réponse',
+          triggers: const ['Indice A', 'Indice B'],
+          leitnerBox: 2,
+          nextReviewAt: 1000,
+        ),
+      ]);
+      final provider = await makeInitializedProvider();
+
+      await provider.leitnerCorrect(
+        provider.cards.single,
+        reviewedTriggers: const ['Indice B'],
+      );
+      await provider.leitnerIncorrect(
+        provider.cards.single,
+        reviewedTriggers: const ['Indice B', 'Indice A'],
+      );
+
+      final card = provider.cards.single;
+      final pending = reviews(card);
+      expect(pending, hasLength(2));
+      expect(pending.map((event) => event.eventId).toSet(), hasLength(2));
+      expect(pending.first.cardId, 'a');
+      expect(pending.first.reviewedTriggers, ['Indice B']);
+      expect(pending.first.expectedAnswer, 'Réponse');
+      expect(pending.first.previousNextReviewAt, 1000);
+      expect(pending.last.reviewedTriggers, ['Indice B', 'Indice A']);
+      expect(provider.pendingReviewCount, 2);
+
+      final restarted = await makeInitializedProvider();
+      expect(restarted.pendingReviewCount, 2);
+      expect(reviews(restarted.cards.single), hasLength(2));
+    });
+
+    test('une révision locale redevient due après son échéance et redémarrage',
+        () async {
+      seedPrefs(cards: [
+        buildCard(id: 'a', nextReviewAt: 1000),
+      ]);
+      final provider = await makeInitializedProvider();
+      await provider.leitnerCorrect(provider.cards.single);
+      await provider.saveCard(
+        provider.cards.single.copyWith(
+          nextReviewAt: daysFromNowMillis(-1),
+        ),
+      );
+
+      final restarted = await makeInitializedProvider();
+
+      expect(restarted.getDailyCards().map((card) => card.id), ['a']);
+      expect(restarted.pendingReviewCount, 1);
+    });
+
+    test('les révisions partent uniquement après confirmation explicite',
+        () async {
+      var uploadCalls = 0;
+      var succeed = false;
+      List<FlashCard> uploaded = const [];
+      seedPrefs(cards: [buildCard(id: 'a')]);
+      final provider = await makeInitializedProvider(
+        upsertPendingReviews: (cards) async {
+          uploadCalls++;
+          uploaded = cards;
+          return succeed;
+        },
+      );
+      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+
+      await provider.leitnerCorrect(
+        provider.cards.single,
+        reviewedTriggers: const ['Indice 1'],
+      );
+
+      expect(uploadCalls, 0);
+      expect(provider.pendingReviewCount, 1);
+
+      expect(await provider.syncPendingReviews(), isFalse);
+      expect(uploadCalls, 1);
+      expect(provider.pendingReviewCount, 1);
+      expect(provider.syncError, isTrue);
+      expect(
+        StorageService.loadCards()
+            .single
+            .history
+            .singleWhere((event) => event.pendingManualSync)
+            .eventId,
+        isNotNull,
+      );
+
+      succeed = true;
+      expect(await provider.syncPendingReviews(), isTrue);
+      expect(uploadCalls, 2);
+      expect(provider.pendingReviewCount, 0);
+      expect(
+        uploaded.single.history
+            .singleWhere((event) => !event.type.isOrigin)
+            .pendingManualSync,
+        isFalse,
+      );
+      expect(
+        provider.cards.single.history
+            .singleWhere((event) => !event.type.isOrigin)
+            .pendingManualSync,
+        isFalse,
+      );
+    });
+
     test('addCard ajoute un événement created', () async {
       seedPrefs(cards: [buildCard(id: 'seed')]);
       final provider = await makeInitializedProvider();

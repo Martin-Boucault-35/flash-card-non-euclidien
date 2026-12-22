@@ -28,6 +28,8 @@ class SettingsModal extends StatefulWidget {
   /// Recalcule le tableau (archive Supabase ⨯ cartes locales) et le renvoie.
   /// `null` = fonctionnalité indisponible (bouton désactivé).
   final Future<List<DayImportStatus>> Function()? onRefreshImportedDays;
+  final List<CardEvent> pendingReviewEvents;
+  final Future<bool> Function()? onSyncPendingReviews;
 
   const SettingsModal({
     super.key,
@@ -42,6 +44,8 @@ class SettingsModal extends StatefulWidget {
     this.importedDays = const [],
     this.importedDaysComputedAt,
     this.onRefreshImportedDays,
+    this.pendingReviewEvents = const [],
+    this.onSyncPendingReviews,
   });
 
   static Future<void> show(
@@ -57,6 +61,8 @@ class SettingsModal extends StatefulWidget {
     List<DayImportStatus> importedDays = const [],
     DateTime? importedDaysComputedAt,
     Future<List<DayImportStatus>> Function()? onRefreshImportedDays,
+    List<CardEvent> pendingReviewEvents = const [],
+    Future<bool> Function()? onSyncPendingReviews,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -74,6 +80,8 @@ class SettingsModal extends StatefulWidget {
         importedDays: importedDays,
         importedDaysComputedAt: importedDaysComputedAt,
         onRefreshImportedDays: onRefreshImportedDays,
+        pendingReviewEvents: pendingReviewEvents,
+        onSyncPendingReviews: onSyncPendingReviews,
       ),
     );
   }
@@ -90,6 +98,7 @@ class _SettingsModalState extends State<SettingsModal>
   late TextEditingController _keyController;
   late bool _enabled;
   bool _showHelp = false;
+  bool _pendingReviewsSynced = false;
   late List<TextEditingController> _intervalControllers;
   late TextEditingController _goldenController;
 
@@ -359,6 +368,11 @@ class _SettingsModalState extends State<SettingsModal>
           ),
         ),
 
+        if (_visiblePendingReviews.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _buildPendingReviewsCard(),
+        ],
+
         const SizedBox(height: 24),
 
         const Text(
@@ -453,6 +467,257 @@ class _SettingsModalState extends State<SettingsModal>
         ),
       ],
     );
+  }
+
+  List<CardEvent> get _visiblePendingReviews =>
+      _pendingReviewsSynced ? const [] : widget.pendingReviewEvents;
+
+  bool get _canSyncPendingReviews =>
+      _enabled &&
+      widget.credentials.enabled &&
+      widget.credentials.isConfigured &&
+      _urlController.text.trim() == widget.credentials.url &&
+      _keyController.text.trim() == widget.credentials.key &&
+      widget.onSyncPendingReviews != null;
+
+  Widget _buildPendingReviewsCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.indigo600.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.indigo600.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${_visiblePendingReviews.length} révision(s) à synchroniser',
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Elles restent enregistrées sur cet appareil et ne seront envoyées '
+            'qu’après confirmation.',
+            style: TextStyle(fontSize: 12, color: AppColors.slate300),
+          ),
+          const SizedBox(height: 12),
+          AppButton(
+            onPressed: _showPendingReviewsDialog,
+            variant: AppButtonVariant.secondary,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_upload, size: 18),
+                SizedBox(width: 8),
+                Text('Examiner les révisions'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPendingReviewsDialog() async {
+    final reviews = List<CardEvent>.from(_visiblePendingReviews);
+    if (reviews.isEmpty) return;
+
+    var syncing = false;
+    String? syncError;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          return AlertDialog(
+            backgroundColor: AppColors.slate900,
+            title: const Text(
+              'Révisions en attente',
+              style: TextStyle(color: Colors.white),
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Vérifiez les changements. Rien ne sera envoyé sans votre '
+                      'confirmation.',
+                      style: TextStyle(color: AppColors.slate300),
+                    ),
+                    const SizedBox(height: 16),
+                    _pendingReviewGroup(
+                      'Bonnes réponses',
+                      reviews.where((event) =>
+                          event.type == CardEventType.correct ||
+                          event.type == CardEventType.correctFast),
+                      AppColors.emerald400,
+                    ),
+                    _pendingReviewGroup(
+                      'Mauvaises réponses',
+                      reviews.where((event) => event.type == CardEventType.wrong),
+                      AppColors.red400,
+                    ),
+                    _pendingReviewGroup(
+                      'Questions passées',
+                      reviews.where((event) => event.type == CardEventType.skipped),
+                      AppColors.amber200,
+                    ),
+                    if (!_canSyncPendingReviews) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Enregistrez et activez une configuration Supabase '
+                        'avant de synchroniser.',
+                        style: TextStyle(color: AppColors.amber200),
+                      ),
+                    ],
+                    if (syncError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        syncError!,
+                        style: const TextStyle(color: AppColors.red400),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed:
+                    syncing ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                onPressed: syncing || !_canSyncPendingReviews
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          syncing = true;
+                          syncError = null;
+                        });
+                        final succeeded =
+                            await widget.onSyncPendingReviews!();
+                        if (!mounted || !dialogContext.mounted) return;
+                        if (!succeeded) {
+                          setDialogState(() {
+                            syncing = false;
+                            syncError = 'Échec de la synchronisation. '
+                                'Les révisions sont conservées; vous pourrez réessayer.';
+                          });
+                          return;
+                        }
+                        setState(() => _pendingReviewsSynced = true);
+                        Navigator.pop(dialogContext);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Révisions synchronisées.'),
+                            backgroundColor: AppColors.emerald500,
+                          ),
+                        );
+                      },
+                icon: syncing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_upload),
+                label: Text(syncing ? 'Synchronisation…' : 'Confirmer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _pendingReviewGroup(
+    String title,
+    Iterable<CardEvent> events,
+    Color color,
+  ) {
+    final group = events.toList()
+      ..sort((a, b) => a.at.compareTo(b.at));
+    if (group.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: color,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final event in group)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.slate800,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: color.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _reviewResultLabel(event.type),
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    event.reviewedTriggers.isEmpty
+                        ? 'Indices non disponibles'
+                        : event.reviewedTriggers.join(' → '),
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Réponse attendue : ${event.expectedAnswer ?? 'inconnue'}',
+                    style: const TextStyle(color: AppColors.slate300),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    DateTime.fromMillisecondsSinceEpoch(event.at)
+                        .toLocal()
+                        .toString(),
+                    style: const TextStyle(
+                      color: AppColors.slate500,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _reviewResultLabel(CardEventType type) {
+    return switch (type) {
+      CardEventType.correct => 'Bonne réponse',
+      CardEventType.correctFast => 'Bonne réponse rapide',
+      CardEventType.wrong => 'Mauvaise réponse',
+      CardEventType.skipped => 'Question passée',
+      _ => 'Révision',
+    };
   }
 
   // ==================== ONGLET LEITNER ====================
