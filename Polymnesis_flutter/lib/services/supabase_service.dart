@@ -145,6 +145,40 @@ class SupabaseService {
     }
   }
 
+  /// Récupère les cartes concernées par une synchronisation manuelle ciblée.
+  static Future<List<FlashCard>?> fetchRemoteCardsByIds(
+    List<String> ids,
+  ) async {
+    if (!isReady) return null;
+    if (ids.isEmpty) return [];
+
+    try {
+      const pageSize = 1000;
+      final cards = <FlashCard>[];
+      var offset = 0;
+
+      while (true) {
+        final response = await _client!
+            .from('cards')
+            .select()
+            .inFilter('id', ids)
+            .order('id', ascending: true)
+            .range(offset, offset + pageSize - 1);
+        final rows = response as List;
+        cards.addAll(
+          rows.map((row) => FlashCard.fromJson(row as Map<String, dynamic>)),
+        );
+        if (rows.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return cards;
+    } catch (e, stackTrace) {
+      debugPrint('Error fetching selected cards: $e\n$stackTrace');
+      return null;
+    }
+  }
+
   /// Sauvegarde ou met à jour une carte sur Supabase
   static Future<bool> upsertCard(FlashCard card) async {
     if (!isReady) return false;

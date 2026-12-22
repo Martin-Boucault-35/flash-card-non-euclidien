@@ -13,6 +13,8 @@ abstract class CardSyncClient {
 
   Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince});
 
+  Future<List<FlashCard>?> fetchRemoteCardsByIds(List<String> ids);
+
   Future<bool> upsertCard(FlashCard card);
 
   Future<bool> upsertCards(List<FlashCard> cards);
@@ -38,6 +40,10 @@ class SupabaseCardSyncClient implements CardSyncClient {
   @override
   Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince}) =>
       SupabaseService.fetchRemoteCards(updatedSince: updatedSince);
+
+  @override
+  Future<List<FlashCard>?> fetchRemoteCardsByIds(List<String> ids) =>
+      SupabaseService.fetchRemoteCardsByIds(ids);
 
   @override
   Future<bool> upsertCard(FlashCard card) => SupabaseService.upsertCard(card);

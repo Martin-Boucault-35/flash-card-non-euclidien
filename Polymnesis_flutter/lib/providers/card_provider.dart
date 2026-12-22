@@ -500,7 +500,7 @@ class CardProvider extends ChangeNotifier with WidgetsBindingObserver {
     var succeeded = false;
     try {
       final now = DateTime.now().millisecondsSinceEpoch;
-      final cardsToSync = _cards
+      final pendingCards = _cards
           .where((card) => card.history.any((event) => event.pendingManualSync))
           .map(
             (card) => card.copyWith(
@@ -516,15 +516,35 @@ class CardProvider extends ChangeNotifier with WidgetsBindingObserver {
           )
           .toList();
 
-      succeeded = await (_upsertPendingReviews ?? _syncClient.upsertCards)(
-        cardsToSync,
-      );
+      var cardsToPersist = pendingCards;
+      var cardsToUpload = pendingCards;
+      if (_upsertPendingReviews == null) {
+        final remoteCards = await _syncClient.fetchRemoteCardsByIds(
+          pendingCards.map((card) => card.id).toList(),
+        );
+        if (remoteCards == null) {
+          _syncError = true;
+          return false;
+        }
+
+        final reconciliation = reconcileCards(
+          local: pendingCards,
+          remote: remoteCards,
+        );
+        cardsToPersist = reconciliation.merged;
+        cardsToUpload = reconciliation.toUpsert;
+      }
+
+      succeeded = _upsertPendingReviews != null
+          ? await _upsertPendingReviews(cardsToUpload)
+          : cardsToUpload.isEmpty ||
+                await _syncClient.upsertCards(cardsToUpload);
       if (!succeeded) {
         _syncError = true;
         return false;
       }
 
-      final syncedById = {for (final card in cardsToSync) card.id: card};
+      final syncedById = {for (final card in cardsToPersist) card.id: card};
       _cards = _cards.map((card) => syncedById[card.id] ?? card).toList();
       await StorageService.saveCards(_cards);
     } catch (e) {
