@@ -151,6 +151,8 @@ class _MainScreenState extends State<MainScreen> {
         await provider.refreshImportedDays();
         return provider.importedDays;
       },
+      pendingReviewEvents: provider.pendingReviewEvents,
+      onSyncPendingReviews: provider.syncPendingReviews,
     );
   }
 
@@ -252,6 +254,25 @@ class _MainScreenState extends State<MainScreen> {
                 color: Colors.white,
               ),
             ),
+            if (provider.connectionStatus ==
+                SyncConnectionStatus.disconnected) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.amber900.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'Mode hors ligne',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.amber200,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -401,7 +422,7 @@ class _SyncErrorBanner extends StatelessWidget {
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
-                  'Sync indisponible — réveille Supabase sur le dashboard.',
+                  'Échec de synchronisation Supabase. Les changements restent sur cet appareil.',
                   style: TextStyle(fontSize: 13, color: AppColors.amber200),
                 ),
               ),

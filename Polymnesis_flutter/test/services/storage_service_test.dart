@@ -123,29 +123,73 @@ void main() {
       expect(loaded.isConfigured, isFalse);
     });
 
-    test('loadSyncCredentials renvoie le défaut sur du JSON corrompu', () async {
-      SharedPreferences.setMockInitialValues({kSyncCredsKey: 'not json{'});
-      await StorageService.initialize();
+    test(
+      'loadSyncCredentials renvoie le défaut sur du JSON corrompu',
+      () async {
+        SharedPreferences.setMockInitialValues({kSyncCredsKey: 'not json{'});
+        await StorageService.initialize();
 
-      final loaded = silencePrints(() => StorageService.loadSyncCredentials());
-      expect(loaded.url, '');
-      expect(loaded.key, '');
-      expect(loaded.enabled, isFalse);
-    });
+        final loaded = silencePrints(
+          () => StorageService.loadSyncCredentials(),
+        );
+        expect(loaded.url, '');
+        expect(loaded.key, '');
+        expect(loaded.enabled, isFalse);
+      },
+    );
 
-    test('saveSyncCredentials écrit bien sous la clé polymnesis-sync-creds',
-        () async {
-      await StorageService.saveSyncCredentials(
-        SyncCredentials(url: 'u', key: 'k'),
+    test(
+      'saveSyncCredentials écrit bien sous la clé polymnesis-sync-creds',
+      () async {
+        await StorageService.saveSyncCredentials(
+          SyncCredentials(url: 'u', key: 'k'),
+        );
+
+        final raw = await readRawPref('polymnesis-sync-creds');
+        expect(raw, isNotNull);
+        final decoded = jsonDecode(raw!) as Map<String, dynamic>;
+        expect(decoded['url'], 'u');
+        expect(decoded['key'], 'k');
+        expect(decoded['enabled'], isFalse);
+      },
+    );
+  });
+
+  group('StorageService - curseur de synchronisation des cartes', () {
+    test('round-trip du curseur précis et portée par projet', () async {
+      final cursor = DateTime.utc(2026, 12, 22, 18, 30, 40, 123, 456);
+
+      await StorageService.saveCardsSyncCursor(
+        'https://one.supabase.co',
+        cursor,
       );
 
-      final raw = await readRawPref('polymnesis-sync-creds');
-      expect(raw, isNotNull);
-      final decoded = jsonDecode(raw!) as Map<String, dynamic>;
-      expect(decoded['url'], 'u');
-      expect(decoded['key'], 'k');
-      expect(decoded['enabled'], isFalse);
+      expect(
+        StorageService.loadCardsSyncCursor('https://one.supabase.co'),
+        cursor,
+      );
+      expect(
+        StorageService.loadCardsSyncCursor('https://other.supabase.co'),
+        isNull,
+      );
     });
+
+    test(
+      'un curseur corrompu revient au mode synchronisation complète',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'polymnesis-cards-sync-cursor': 'not json{',
+        });
+        await StorageService.initialize();
+
+        expect(
+          silencePrints(
+            () => StorageService.loadCardsSyncCursor('https://one.supabase.co'),
+          ),
+          isNull,
+        );
+      },
+    );
   });
 
   group('StorageService - paramètres Leitner', () {
@@ -159,33 +203,42 @@ void main() {
       expect(loaded.boxCount, 4);
     });
 
-    test('loadLeitnerSettings renvoie les intervalles par défaut quand absent',
-        () {
-      final loaded = StorageService.loadLeitnerSettings();
-      expect(loaded.intervals, LeitnerSettings.defaultIntervals);
-      expect(loaded.boxCount, 6);
-    });
-
-    test('loadLeitnerSettings renvoie le défaut sur du JSON corrompu', () async {
-      SharedPreferences.setMockInitialValues(
-          {kLeitnerSettingsKey: 'not json{'});
-      await StorageService.initialize();
-
-      final loaded = silencePrints(() => StorageService.loadLeitnerSettings());
-      expect(loaded.intervals, LeitnerSettings.defaultIntervals);
-    });
+    test(
+      'loadLeitnerSettings renvoie les intervalles par défaut quand absent',
+      () {
+        final loaded = StorageService.loadLeitnerSettings();
+        expect(loaded.intervals, LeitnerSettings.defaultIntervals);
+        expect(loaded.boxCount, 6);
+      },
+    );
 
     test(
-        'saveLeitnerSettings écrit bien sous la clé polymnesis-leitner-settings',
-        () async {
-      await StorageService.saveLeitnerSettings(
-        LeitnerSettings(intervals: const [5, 10]),
-      );
+      'loadLeitnerSettings renvoie le défaut sur du JSON corrompu',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          kLeitnerSettingsKey: 'not json{',
+        });
+        await StorageService.initialize();
 
-      final raw = await readRawPref('polymnesis-leitner-settings');
-      expect(raw, isNotNull);
-      final decoded = jsonDecode(raw!) as Map<String, dynamic>;
-      expect(decoded['intervals'], const [5, 10]);
-    });
+        final loaded = silencePrints(
+          () => StorageService.loadLeitnerSettings(),
+        );
+        expect(loaded.intervals, LeitnerSettings.defaultIntervals);
+      },
+    );
+
+    test(
+      'saveLeitnerSettings écrit bien sous la clé polymnesis-leitner-settings',
+      () async {
+        await StorageService.saveLeitnerSettings(
+          LeitnerSettings(intervals: const [5, 10]),
+        );
+
+        final raw = await readRawPref('polymnesis-leitner-settings');
+        expect(raw, isNotNull);
+        final decoded = jsonDecode(raw!) as Map<String, dynamic>;
+        expect(decoded['intervals'], const [5, 10]);
+      },
+    );
   });
 }

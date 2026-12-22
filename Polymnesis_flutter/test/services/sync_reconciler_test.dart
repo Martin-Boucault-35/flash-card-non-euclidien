@@ -14,6 +14,7 @@ void main() {
     int leitnerBox = 1,
     int createdAt = 100,
     int? updatedAt,
+    int? deletedAt,
     FlashCardTheme theme = FlashCardTheme.cultureG,
     List<CardEvent> history = const [],
   }) =>
@@ -26,6 +27,7 @@ void main() {
         leitnerBox: leitnerBox,
         createdAt: createdAt,
         updatedAt: updatedAt ?? createdAt,
+        deletedAt: deletedAt,
         history: history,
       );
 
@@ -43,17 +45,18 @@ void main() {
 
       final r = reconcileCards(local: local, remote: remote);
 
-      expect(r.merged.length, 1);
-      final m = r.merged.single;
+      expect(r.merged.where((card) => card.deletedAt == null).length, 1);
+      final m = r.merged.singleWhere((card) => card.deletedAt == null);
       expect(m.id, 'L'); // plus ancienne createdAt → id stable
       expect(m.triggers, ['indice A', 'indice B']); // union, ordre préservé
       expect(m.acceptedAnswers, ['mozart', 'mozzart']);
       expect(m.leitnerBox, 4); // updatedAt le plus récent (200) gagne
       expect(m.updatedAt, 200);
       expect(m.createdAt, 50);
-      // R devient un orphelin distant à supprimer ; la carte fusionnée est poussée.
-      expect(r.remoteOrphanIds, ['R']);
-      expect(r.toUpsert.map((c) => c.id), contains('L'));
+      // R devient un tombstone distant au lieu d'être définitivement supprimé.
+      expect(r.merged.singleWhere((card) => card.id == 'R').deletedAt,
+          isNotNull);
+      expect(r.toUpsert.map((c) => c.id), containsAll(['L', 'R']));
     });
 
     test('même id des deux côtés, distant plus frais → pas de ré-écriture', () {
@@ -63,8 +66,36 @@ void main() {
       final r = reconcileCards(local: local, remote: remote);
 
       expect(r.merged.single.leitnerBox, 5);
-      expect(r.remoteOrphanIds, isEmpty);
       expect(r.toUpsert, isEmpty); // rien n'a changé vs le distant
+    });
+
+    test('même id avec réponse modifiée fusionne en une carte', () {
+      final local = [
+        card(
+          id: 'X',
+          answer: 'Nouvelle réponse',
+          triggers: ['indice local'],
+          updatedAt: 300,
+          history: [event(20)],
+        ),
+      ];
+      final remote = [
+        card(
+          id: 'X',
+          answer: 'Ancienne réponse',
+          triggers: ['indice distant'],
+          updatedAt: 200,
+          history: [event(10)],
+        ),
+      ];
+
+      final result = reconcileCards(local: local, remote: remote);
+
+      expect(result.merged, hasLength(1));
+      expect(result.merged.single.answer, 'Nouvelle réponse');
+      expect(result.merged.single.triggers, ['indice local', 'indice distant']);
+      expect(result.merged.single.history.map((item) => item.at), [10, 20]);
+      expect(result.toUpsert.map((item) => item.id), ['X']);
     });
   });
 
@@ -76,7 +107,6 @@ void main() {
       );
       expect(r.merged.length, 1);
       expect(r.toUpsert.map((c) => c.id), ['X']);
-      expect(r.remoteOrphanIds, isEmpty);
     });
 
     test('restauration : local vide + distant plein → tout redescend', () {
@@ -86,7 +116,6 @@ void main() {
       ];
       final r = reconcileCards(local: const [], remote: remote);
       expect(r.merged.map((c) => c.answer).toSet(), {'Alpha', 'Beta'});
-      expect(r.remoteOrphanIds, isEmpty);
       expect(r.toUpsert, isEmpty); // déjà identiques au distant
     });
   });
@@ -120,6 +149,35 @@ void main() {
   });
 
   group('union de l\'historique (#26)', () {
+    test('les ids d’événement préservent les révisions rapprochées', () {
+      final first = CardEvent(
+        type: CardEventType.correct,
+        fromBox: 1,
+        toBox: 2,
+        at: 1234,
+        eventId: 'review-1',
+      );
+      final second = CardEvent(
+        type: CardEventType.correct,
+        fromBox: 2,
+        toBox: 3,
+        at: 1234,
+        eventId: 'review-2',
+      );
+      final duplicateFirst = first;
+
+      final result = reconcileCards(
+        local: [card(id: 'X', answer: 'Alpha', history: [first, second])],
+        remote: [
+          card(id: 'X', answer: 'Alpha', history: [duplicateFirst]),
+        ],
+      );
+
+      expect(result.merged.single.history, hasLength(2));
+      expect(result.merged.single.history.map((event) => event.eventId),
+          ['review-1', 'review-2']);
+    });
+
     test('fusion : les historiques des 2 appareils sont réunis, triés, dédupliqués',
         () {
       final local = [
@@ -136,7 +194,7 @@ void main() {
       ];
 
       final r = reconcileCards(local: local, remote: remote);
-      final h = r.merged.single.history;
+      final h = r.merged.singleWhere((card) => card.deletedAt == null).history;
 
       // 3 événements uniques, triés par date croissante.
       expect(h.length, 3);
@@ -167,8 +225,57 @@ void main() {
       final second = reconcileCards(local: first.merged, remote: first.merged);
 
       expect(second.toUpsert, isEmpty);
-      expect(second.remoteOrphanIds, isEmpty);
-      expect(second.merged.length, 1);
+      expect(second.merged.length, 2);
+      expect(second.merged.singleWhere((card) => card.id == 'R').deletedAt,
+          isNotNull);
+    });
+  });
+
+  group('suppressions logiques', () {
+    test('le tombstone local gagne contre une ancienne copie distante', () {
+      final deleted = card(
+        id: 'X',
+        answer: 'Alpha',
+        updatedAt: 300,
+        deletedAt: 300,
+      );
+      final staleRemote = card(id: 'X', answer: 'Alpha', updatedAt: 900);
+
+      final result = reconcileCards(local: [deleted], remote: [staleRemote]);
+
+      expect(result.merged.single.deletedAt, 300);
+      expect(result.toUpsert.single.deletedAt, 300);
+    });
+
+    test('le tombstone distant empêche une carte locale de réapparaître', () {
+      final staleLocal = card(id: 'X', answer: 'Alpha', updatedAt: 900);
+      final deletedRemote = card(
+        id: 'X',
+        answer: 'Alpha',
+        updatedAt: 300,
+        deletedAt: 300,
+      );
+
+      final result = reconcileCards(local: [staleLocal], remote: [deletedRemote]);
+
+      expect(result.merged.single.deletedAt, 300);
+      expect(result.toUpsert, isEmpty);
+    });
+
+    test('un tombstone ne supprime pas une autre carte au même nom', () {
+      final deleted = card(
+        id: 'old',
+        answer: 'Alpha',
+        updatedAt: 200,
+        deletedAt: 200,
+      );
+      final replacement = card(id: 'new', answer: 'Alpha', updatedAt: 300);
+
+      final result = reconcileCards(local: [deleted, replacement], remote: []);
+
+      expect(result.merged, hasLength(2));
+      expect(result.merged.singleWhere((c) => c.id == 'old').deletedAt, 200);
+      expect(result.merged.singleWhere((c) => c.id == 'new').deletedAt, isNull);
     });
   });
 }

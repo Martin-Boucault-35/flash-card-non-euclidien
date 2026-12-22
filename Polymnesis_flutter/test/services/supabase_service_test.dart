@@ -1,4 +1,9 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:polymnesis/models/models.dart';
 import 'package:polymnesis/services/supabase_service.dart';
@@ -14,7 +19,7 @@ import '../helpers/test_helpers.dart';
 ///    (url/key vides) même avec `enabled:true`.
 ///  - [SupabaseService.reinitialize] refuse de même les credentials
 ///    désactivés / non configurés.
-///  - [SupabaseService.fetchRemoteCards] / [upsertCard] / [deleteCard]
+///  - [SupabaseService.fetchRemoteCards] / [upsertCard]
 ///    renvoient `null`/`false` SANS lever d'exception quand le service
 ///    n'est pas prêt.
 ///
@@ -31,45 +36,51 @@ void main() {
   });
 
   group('SupabaseService.initialize - branches de garde', () {
-    test('credentials désactivés (enabled:false) => false, isReady false',
-        () async {
-      final creds = SyncCredentials(
-        url: 'https://example.supabase.co',
-        key: 'cle-quelconque',
-        enabled: false,
-      );
+    test(
+      'credentials désactivés (enabled:false) => false, isReady false',
+      () async {
+        final creds = SyncCredentials(
+          url: 'https://example.supabase.co',
+          key: 'cle-quelconque',
+          enabled: false,
+        );
 
-      final result = await SupabaseService.initialize(creds);
+        final result = await SupabaseService.initialize(creds);
 
-      expect(result, isFalse);
-      expect(SupabaseService.isReady, isFalse);
-    });
+        expect(result, isFalse);
+        expect(SupabaseService.isReady, isFalse);
+      },
+    );
 
     test(
-        'credentials non configurés (url/key vides) avec enabled:true => false, '
-        'isReady false', () async {
-      final creds = SyncCredentials(url: '', key: '', enabled: true);
+      'credentials non configurés (url/key vides) avec enabled:true => false, '
+      'isReady false',
+      () async {
+        final creds = SyncCredentials(url: '', key: '', enabled: true);
 
-      // isConfigured == false (url et key vides) => garde déclenchée.
-      expect(creds.isConfigured, isFalse);
+        // isConfigured == false (url et key vides) => garde déclenchée.
+        expect(creds.isConfigured, isFalse);
 
-      final result = await SupabaseService.initialize(creds);
+        final result = await SupabaseService.initialize(creds);
 
-      expect(result, isFalse);
-      expect(SupabaseService.isReady, isFalse);
-    });
+        expect(result, isFalse);
+        expect(SupabaseService.isReady, isFalse);
+      },
+    );
 
-    test('url vide mais key fournie (toujours non configuré) => false',
-        () async {
-      final creds = SyncCredentials(url: '', key: 'cle', enabled: true);
+    test(
+      'url vide mais key fournie (toujours non configuré) => false',
+      () async {
+        final creds = SyncCredentials(url: '', key: 'cle', enabled: true);
 
-      expect(creds.isConfigured, isFalse);
+        expect(creds.isConfigured, isFalse);
 
-      final result = await SupabaseService.initialize(creds);
+        final result = await SupabaseService.initialize(creds);
 
-      expect(result, isFalse);
-      expect(SupabaseService.isReady, isFalse);
-    });
+        expect(result, isFalse);
+        expect(SupabaseService.isReady, isFalse);
+      },
+    );
   });
 
   group('SupabaseService.reinitialize - branches de garde', () {
@@ -108,6 +119,12 @@ void main() {
       expect(cards, isNull);
     });
 
+    test('checkConnection renvoie false sans accès configuré', () async {
+      expect(SupabaseService.isReady, isFalse);
+
+      expect(await SupabaseService.checkConnection(), isFalse);
+    });
+
     test('upsertCard renvoie false sans lever', () async {
       expect(SupabaseService.isReady, isFalse);
 
@@ -116,13 +133,121 @@ void main() {
 
       expect(ok, isFalse);
     });
+  });
 
-    test('deleteCard renvoie false sans lever', () async {
-      expect(SupabaseService.isReady, isFalse);
+  group('SupabaseService - lecture incrémentale des cartes', () {
+    late SupabaseClient client;
+    late List<http.Request> requests;
+    late List<Map<String, dynamic>> responseRows;
+    late int responseStatus;
 
-      final ok = await SupabaseService.deleteCard('c1');
-
-      expect(ok, isFalse);
+    setUp(() {
+      requests = [];
+      responseRows = [];
+      responseStatus = 200;
+      client = SupabaseClient(
+        'https://example.supabase.co',
+        'anon-key',
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          final offset =
+              int.tryParse(request.url.queryParameters['offset'] ?? '') ?? 0;
+          final limit =
+              int.tryParse(request.url.queryParameters['limit'] ?? '') ?? 1000;
+          final rows = responseRows.skip(offset).take(limit).toList();
+          return http.Response(
+            responseStatus == 200
+                ? jsonEncode(rows)
+                : jsonEncode({'message': 'unavailable'}),
+            responseStatus,
+            headers: {
+              'content-type': 'application/json',
+              'content-range': '*/${responseRows.length}',
+            },
+            request: request,
+          );
+        }),
+      );
+      SupabaseService.setClientForTesting(client);
     });
+
+    tearDown(() async {
+      SupabaseService.setClientForTesting(null);
+      await client.dispose();
+    });
+
+    test('vérifie l’accès Supabase avec une requête légère', () async {
+      expect(await SupabaseService.checkConnection(), isTrue);
+      expect(requests, hasLength(1));
+      expect(requests.single.url.path, '/rest/v1/cards');
+      expect(requests.single.url.queryParameters['select'], 'id');
+      expect(requests.single.url.queryParameters['limit'], '1');
+    });
+
+    test('retourne false si Supabase ne répond pas', () async {
+      responseStatus = 503;
+
+      expect(await SupabaseService.checkConnection(), isFalse);
+    });
+
+    test('curseur transmis avec une borne inclusive', () async {
+      const cursor = '2026-12-22T18:30:40.123456Z';
+      responseRows = [_remoteRow('a', 100)];
+
+      final cards = await SupabaseService.fetchRemoteCards(
+        updatedSince: DateTime.parse(cursor),
+      );
+
+      expect(cards?.single.id, 'a');
+      expect(requests, hasLength(1));
+      expect(requests.single.url.queryParameters['updated_at'], 'gte.$cursor');
+      final order = requests.single.url.queryParameters['order']!;
+      expect(order, startsWith('updated_at.asc'));
+      expect(order, contains('id.asc'));
+    });
+
+    test('récupère uniquement les cartes demandées par identifiant', () async {
+      responseRows = [_remoteRow('a', 100)];
+
+      final cards = await SupabaseService.fetchRemoteCardsByIds(['a']);
+
+      expect(cards?.map((card) => card.id), ['a']);
+      expect(requests, hasLength(1));
+      expect(requests.single.url.queryParameters['id'], 'in.("a")');
+    });
+
+    test(
+      'une synchronisation complète pagine au-delà de 1000 cartes',
+      () async {
+        responseRows = List.generate(
+          1001,
+          (index) => _remoteRow('$index', index),
+        );
+
+        final cards = await SupabaseService.fetchRemoteCards();
+
+        expect(cards, hasLength(1001));
+        expect(requests, hasLength(2));
+        expect(requests.first.url.queryParameters['offset'], '0');
+        expect(requests.last.url.queryParameters['offset'], '1000');
+        expect(
+          requests.every(
+            (request) => !request.url.queryParameters.containsKey('updated_at'),
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }
+
+Map<String, dynamic> _remoteRow(String id, int createdAt) => {
+  'id': id,
+  'updated_at': '2026-12-22T18:30:40.123456Z',
+  'data': {
+    'answer': 'Answer $id',
+    'theme': 'cultureG',
+    'createdAt': createdAt,
+    'triggers': <String>[],
+  },
+};

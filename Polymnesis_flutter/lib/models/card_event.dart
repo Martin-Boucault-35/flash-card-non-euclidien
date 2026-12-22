@@ -32,11 +32,24 @@ class CardEvent {
   /// Date de l'événement (millisecondes epoch).
   final int at;
 
+  final String? eventId;
+  final String? cardId;
+  final List<String> reviewedTriggers;
+  final String? expectedAnswer;
+  final int? previousNextReviewAt;
+  final bool pendingManualSync;
+
   const CardEvent({
     required this.type,
     required this.fromBox,
     required this.toBox,
     required this.at,
+    this.eventId,
+    this.cardId,
+    this.reviewedTriggers = const [],
+    this.expectedAnswer,
+    this.previousNextReviewAt,
+    this.pendingManualSync = false,
   });
 
   factory CardEvent.fromJson(Map<String, dynamic> json) {
@@ -45,16 +58,65 @@ class CardEvent {
       fromBox: json['from'] as int? ?? 1,
       toBox: json['to'] as int? ?? 1,
       at: json['at'] as int? ?? 0,
+      eventId: json['eventId'] as String?,
+      cardId: json['cardId'] as String?,
+      reviewedTriggers:
+          List<String>.from(json['reviewedTriggers'] as List? ?? const []),
+      expectedAnswer: json['expectedAnswer'] as String?,
+      previousNextReviewAt: json['previousNextReviewAt'] as int?,
+      pendingManualSync: json['pendingManualSync'] as bool? ?? false,
     );
   }
 
-  Map<String, dynamic> toJson() => {
-        'type': type.name,
-        'from': fromBox,
-        'to': toBox,
-        'at': at,
-      };
+  CardEvent copyWith({
+    CardEventType? type,
+    int? fromBox,
+    int? toBox,
+    int? at,
+    String? eventId,
+    String? cardId,
+    List<String>? reviewedTriggers,
+    String? expectedAnswer,
+    int? previousNextReviewAt,
+    bool? pendingManualSync,
+  }) {
+    return CardEvent(
+      type: type ?? this.type,
+      fromBox: fromBox ?? this.fromBox,
+      toBox: toBox ?? this.toBox,
+      at: at ?? this.at,
+      eventId: eventId ?? this.eventId,
+      cardId: cardId ?? this.cardId,
+      reviewedTriggers: reviewedTriggers ?? this.reviewedTriggers,
+      expectedAnswer: expectedAnswer ?? this.expectedAnswer,
+      previousNextReviewAt:
+          previousNextReviewAt ?? this.previousNextReviewAt,
+      pendingManualSync: pendingManualSync ?? this.pendingManualSync,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    final json = <String, dynamic>{
+      'type': type.name,
+      'from': fromBox,
+      'to': toBox,
+      'at': at,
+    };
+    if (eventId != null) json['eventId'] = eventId;
+    if (cardId != null) json['cardId'] = cardId;
+    if (reviewedTriggers.isNotEmpty) {
+      json['reviewedTriggers'] = reviewedTriggers;
+    }
+    if (expectedAnswer != null) json['expectedAnswer'] = expectedAnswer;
+    if (previousNextReviewAt != null) {
+      json['previousNextReviewAt'] = previousNextReviewAt;
+    }
+    if (pendingManualSync) json['pendingManualSync'] = true;
+    return json;
+  }
 
   /// Clé de déduplication pour l'union lors de la sync.
-  String get dedupKey => '$at|${type.name}|$toBox';
+  String get dedupKey => eventId == null || eventId!.isEmpty
+      ? '$at|${type.name}|$toBox'
+      : 'id:$eventId';
 }

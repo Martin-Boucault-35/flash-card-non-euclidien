@@ -13,6 +13,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:polymnesis/models/card_event.dart';
 import 'package:polymnesis/models/day_import_status.dart';
 import 'package:polymnesis/models/sync_credentials.dart';
 import 'package:polymnesis/models/leitner_settings.dart';
@@ -30,6 +31,8 @@ void main() {
   late LtdsSettings? savedLtds;
   late List<int>? importedDays;
   late bool lastDayImported;
+  late int pendingSyncCalls;
+  late bool pendingSyncResult;
   late LtdsImportResult importResult;
 
   setUp(() {
@@ -38,6 +41,8 @@ void main() {
     savedLtds = null;
     importedDays = null;
     lastDayImported = false;
+    pendingSyncCalls = 0;
+    pendingSyncResult = true;
     importResult = LtdsImportResult(
       cardsCreated: 2,
       triggersAdded: 1,
@@ -67,6 +72,8 @@ void main() {
     // Tableau "jours importés" (#7)
     List<DayImportStatus> daysTable = const [],
     Future<List<DayImportStatus>> Function()? onRefreshDays,
+    List<CardEvent> pendingReviewEvents = const [],
+    Future<bool> Function()? onSyncPendingReviews,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -95,6 +102,12 @@ void main() {
                           },
                           importedDays: daysTable,
                           onRefreshImportedDays: onRefreshDays,
+                          pendingReviewEvents: pendingReviewEvents,
+                          onSyncPendingReviews: onSyncPendingReviews ??
+                              () async {
+                                pendingSyncCalls++;
+                                return pendingSyncResult;
+                              },
                         ),
                       ),
                     ),
@@ -151,6 +164,82 @@ void main() {
           .map((tf) => tf.controller!.text)
           .toList();
       expect(intervalValues, ['1', '3', '7', '14', '30', '90']);
+    });
+
+    group('SettingsModal - révisions à synchroniser', () {
+      const review = CardEvent(
+        type: CardEventType.correctFast,
+        fromBox: 1,
+        toBox: 3,
+        at: 1234,
+        eventId: 'review-1',
+        cardId: 'card-1',
+        reviewedTriggers: ['Indice affiché'],
+        expectedAnswer: 'Réponse attendue',
+        previousNextReviewAt: 1000,
+        pendingManualSync: true,
+      );
+
+      testWidgets('montre le détail et attend confirmation avant envoi',
+          (tester) async {
+        await pumpModal(
+          tester,
+          credentials: SyncCredentials(
+            url: 'https://x.supabase.co',
+            key: 'abc',
+            enabled: true,
+          ),
+          leitnerSettings: LeitnerSettings(),
+          pendingReviewEvents: const [review],
+        );
+
+        expect(find.text('1 révision(s) à synchroniser'), findsOneWidget);
+        await tester.ensureVisible(find.text('Examiner les révisions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Examiner les révisions'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Indice affiché'), findsOneWidget);
+        expect(find.text('Réponse attendue : Réponse attendue'), findsOneWidget);
+        expect(pendingSyncCalls, 0);
+
+        await tester.tap(find.text('Confirmer'));
+        await tester.pumpAndSettle();
+
+        expect(pendingSyncCalls, 1);
+        expect(find.text('1 révision(s) à synchroniser'), findsNothing);
+        expect(find.text('Révisions synchronisées.'), findsOneWidget);
+      });
+
+      testWidgets('un échec conserve le récapitulatif et permet de réessayer',
+          (tester) async {
+        pendingSyncResult = false;
+        await pumpModal(
+          tester,
+          credentials: SyncCredentials(
+            url: 'https://x.supabase.co',
+            key: 'abc',
+            enabled: true,
+          ),
+          leitnerSettings: LeitnerSettings(),
+          pendingReviewEvents: const [review],
+        );
+
+        await tester.ensureVisible(find.text('Examiner les révisions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Examiner les révisions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirmer'));
+        await tester.pumpAndSettle();
+
+        expect(pendingSyncCalls, 1);
+        expect(
+          find.textContaining('Échec de la synchronisation'),
+          findsOneWidget,
+        );
+        expect(find.text('Indice affiché'), findsOneWidget);
+        expect(find.text('Confirmer'), findsOneWidget);
+      });
     });
 
     testWidgets('le bloc d\'aide SQL est masqué par défaut (onglet Sync)',

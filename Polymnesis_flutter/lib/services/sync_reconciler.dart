@@ -11,13 +11,9 @@ class SyncResult {
   /// Cartes à (ré)écrire sur Supabase (nouvelles ou modifiées).
   final List<FlashCard> toUpsert;
 
-  /// Ids présents sur Supabase mais devenus des doublons → à supprimer.
-  final List<String> remoteOrphanIds;
-
   const SyncResult({
     required this.merged,
     required this.toUpsert,
-    required this.remoteOrphanIds,
   });
 }
 
@@ -33,7 +29,7 @@ List<String> _unionCaseInsensitive(Iterable<String> items) {
   return out;
 }
 
-/// Union dédupliquée des historiques (clé at|type|toBox), triée par date.
+/// Union dédupliquée des historiques (id stable, ou clé historique), triée par date.
 /// Jamais « freshest wins » : on perdrait la vie de la carte vue par l'un
 /// des deux appareils.
 List<CardEvent> _unionHistory(Iterable<CardEvent> events) {
@@ -66,6 +62,13 @@ FlashCard _mergeGroup(List<FlashCard> group) {
     nextReviewAt: freshest.nextReviewAt,
     createdAt: group.map((c) => c.createdAt).reduce(min),
     updatedAt: group.map((c) => c.updatedAt).reduce(max),
+    deletedAt: group
+        .where((c) => c.deletedAt != null)
+        .map((c) => c.deletedAt!)
+        .fold<int?>(null, (earliest, deletedAt) {
+      if (earliest == null || deletedAt < earliest) return deletedAt;
+      return earliest;
+    }),
     history: _unionHistory(group.expand((c) => c.history)),
   );
 }
@@ -85,23 +88,51 @@ SyncResult reconcileCards({
   // 1. Sur une install fraîche restaurée, ne pas pousser les cartes de démo.
   final localFiltered = (remote.isEmpty || isPristineSeed == null)
       ? local
-      : local.where((c) => !isPristineSeed(c)).toList();
+      : local.where((c) => c.deletedAt != null || !isPristineSeed(c)).toList();
 
-  // 2. Grouper le pool (local + distant) par réponse normalisée.
-  final pool = [...localFiltered, ...remote];
+  // 2. Une suppression gagne toujours sur les copies actives du même id.
+  final allCards = [...localFiltered, ...remote];
+  final deletedIds = allCards
+      .where((card) => card.deletedAt != null)
+      .map((card) => card.id)
+      .toSet();
+  final pool = allCards
+      .where((card) => card.deletedAt != null || !deletedIds.contains(card.id))
+      .toList();
+
+  // 3. Réconcilier d'abord les versions d'une même carte. Une réponse modifiée
+  //    ne doit pas faire apparaître l'ancienne copie comme une seconde carte.
+  final byId = <String, List<FlashCard>>{};
+  for (final card in pool) {
+    (byId[card.id] ??= []).add(card);
+  }
+  final uniqueCards = [for (final group in byId.values) _mergeGroup(group)];
+
+  // 4. Les tombstones restent distincts des cartes actives de même réponse.
   final groups = <String, List<FlashCard>>{};
-  for (final c in pool) {
-    var key = FlashCard.normalizeAnswer(c.answer);
+  for (final c in uniqueCards) {
+    var key = c.deletedAt == null
+        ? FlashCard.normalizeAnswer(c.answer)
+        : 'deleted:${c.id}';
     if (key.isEmpty) key = 'id:${c.id}'; // réponses vides : ne pas fusionner
     (groups[key] ??= []).add(c);
   }
 
-  // 3. Fusionner chaque groupe.
+  // 5. Fusionner chaque groupe.
   final merged = [for (final g in groups.values) _mergeGroup(g)];
 
-  // 4. Déterminer ce qui doit être poussé / supprimé côté distant.
+  // 6. Les doublons distants deviennent des tombstones plutôt que des hard deletes.
   final remoteById = {for (final c in remote) c.id: c};
   final keptIds = merged.map((c) => c.id).toSet();
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final remoteOrphans = remote
+      .where((card) => !keptIds.contains(card.id))
+      .map((card) => card.copyWith(
+            deletedAt: now,
+            updatedAt: max(now, card.updatedAt),
+          ))
+      .toList();
+  merged.addAll(remoteOrphans);
 
   final toUpsert = merged.where((m) {
     final r = remoteById[m.id];
@@ -109,19 +140,14 @@ SyncResult reconcileCards({
         r.updatedAt != m.updatedAt ||
         r.leitnerBox != m.leitnerBox ||
         r.nextReviewAt != m.nextReviewAt ||
+        r.deletedAt != m.deletedAt ||
         r.triggers.length != m.triggers.length ||
         r.acceptedAnswers.length != m.acceptedAnswers.length ||
         r.history.length != m.history.length;
   }).toList();
 
-  final remoteOrphanIds = remote
-      .map((c) => c.id)
-      .where((id) => !keptIds.contains(id))
-      .toList();
-
   return SyncResult(
     merged: merged,
     toUpsert: toUpsert,
-    remoteOrphanIds: remoteOrphanIds,
   );
 }

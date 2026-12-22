@@ -112,6 +112,7 @@ void main() {
       expect(restored.createdAt, card.createdAt);
       expect(restored.leitnerBox, card.leitnerBox);
       expect(restored.nextReviewAt, card.nextReviewAt);
+      expect(restored.deletedAt, isNull);
     });
 
     test('toJson sérialise le thème via displayName', () {
@@ -292,6 +293,19 @@ void main() {
       expect(card(createdAt: 500).updatedAt, 500);
     });
 
+    group('FlashCard.deletedAt', () {
+      test('round-trip JSON et copyWith préservent le tombstone', () {
+        final card = buildJsonCard().copyWith(deletedAt: 42);
+
+        expect(FlashCard.fromJson(card.toJson()).deletedAt, 42);
+        expect(card.copyWith(answer: 'B').deletedAt, 42);
+      });
+
+      test('les cartes historiques sans deletedAt restent actives', () {
+        expect(FlashCard.fromJson({'id': 'old'}).deletedAt, isNull);
+      });
+    });
+
     test('valeur explicite conservée', () {
       expect(card(createdAt: 1, updatedAt: 999).updatedAt, 999);
     });
@@ -335,6 +349,31 @@ void main() {
       expect(round.at, 1234);
     });
 
+    test('CardEvent de révision conserve son contexte et son état local', () {
+      final review = CardEvent(
+        type: CardEventType.correct,
+        fromBox: 2,
+        toBox: 3,
+        at: 5678,
+        eventId: 'review-1',
+        cardId: 'card-1',
+        reviewedTriggers: const ['Indice A', 'Indice B'],
+        expectedAnswer: 'Réponse',
+        previousNextReviewAt: 1234,
+        pendingManualSync: true,
+      );
+
+      final round = CardEvent.fromJson(review.toJson());
+
+      expect(round.eventId, 'review-1');
+      expect(round.cardId, 'card-1');
+      expect(round.reviewedTriggers, ['Indice A', 'Indice B']);
+      expect(round.expectedAnswer, 'Réponse');
+      expect(round.previousNextReviewAt, 1234);
+      expect(round.pendingManualSync, isTrue);
+      expect(round.copyWith(pendingManualSync: false).pendingManualSync, isFalse);
+    });
+
     test('CardEventType.fromString tolère une valeur inconnue', () {
       expect(CardEventType.fromString('nimporte'), CardEventType.correct);
       expect(CardEventType.fromString('skipped'), CardEventType.skipped);
@@ -361,6 +400,33 @@ void main() {
 
     test('dedupKey identifie un événement', () {
       expect(event.dedupKey, '1234|correctFast|5');
+    });
+
+    test('toSyncJson retire les révisions en attente et restaure leur base', () {
+      final review = CardEvent(
+        type: CardEventType.correct,
+        fromBox: 1,
+        toBox: 2,
+        at: 2000,
+        eventId: 'review-1',
+        cardId: '1',
+        expectedAnswer: 'A',
+        previousNextReviewAt: 1000,
+        pendingManualSync: true,
+      );
+      final updatedCard = card(history: [event, review]).copyWith(
+        leitnerBox: 2,
+        nextReviewAt: 3000,
+      );
+
+      final localJson = updatedCard.toJson();
+      final syncJson = updatedCard.toSyncJson();
+
+      expect(localJson['leitnerBox'], 2);
+      expect(localJson['history'], hasLength(2));
+      expect(syncJson['leitnerBox'], 1);
+      expect(syncJson['nextReviewAt'], 1000);
+      expect(syncJson['history'], hasLength(1));
     });
   });
 }
