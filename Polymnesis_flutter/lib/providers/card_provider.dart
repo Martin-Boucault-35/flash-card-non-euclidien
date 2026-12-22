@@ -208,8 +208,9 @@ class CardProvider extends ChangeNotifier {
     if (changed.isEmpty) return; // rien à faire : aucune écriture inutile
 
     await StorageService.saveCards(_cards);
-    if (_syncCredentials.enabled && SupabaseService.isReady) {
-      await SupabaseService.upsertCards(changed);
+    if (_syncCredentials.enabled) {
+      final synced = await SupabaseService.upsertCards(changed);
+      if (!synced) _syncError = true;
     }
     notifyListeners();
   }
@@ -232,9 +233,15 @@ class CardProvider extends ChangeNotifier {
   /// réponses acceptées, la plus récente gagne pour la boîte Leitner), pousse le
   /// résultat et supprime les doublons distants. Idempotent.
   Future<void> performSync() async {
-    if (!_syncCredentials.enabled || !SupabaseService.isReady) return;
+    if (!_syncCredentials.enabled) return;
+    if (!SupabaseService.isReady) {
+      _syncError = true;
+      notifyListeners();
+      return;
+    }
 
     _isSyncing = true;
+    _syncError = false;
     notifyListeners();
 
     try {
@@ -248,17 +255,21 @@ class CardProvider extends ChangeNotifier {
         _cards = result.merged;
         await StorageService.saveCards(_cards);
 
+        var writesSucceeded = true;
         if (result.toUpsert.isNotEmpty) {
-          await SupabaseService.upsertCards(result.toUpsert);
+          writesSucceeded =
+              await SupabaseService.upsertCards(result.toUpsert) &&
+                  writesSucceeded;
         }
         if (result.remoteOrphanIds.isNotEmpty) {
-          await SupabaseService.deleteCards(result.remoteOrphanIds);
+          writesSucceeded =
+              await SupabaseService.deleteCards(result.remoteOrphanIds) &&
+                  writesSucceeded;
         }
 
         // Les réglages suivent le même cycle que les cartes (#42).
-        await _syncSettings();
-
-        _syncError = false;
+        writesSucceeded = await _syncSettings() && writesSucceeded;
+        _syncError = _syncError || !writesSucceeded;
       } else {
         _syncError = true; // fetch a échoué (Supabase injoignable/en pause ?)
       }
@@ -281,7 +292,7 @@ class CardProvider extends ChangeNotifier {
 
   /// Synchronise les réglages avec la table `user_settings` : chaque section
   /// (Leitner / jeton LTDS) suit sa propre horloge, la plus récente gagne.
-  Future<void> _syncSettings() async {
+  Future<bool> _syncSettings() async {
     // Rétro-compat : les réglages existaient avant leurs timestamps. Un réglage
     // NON PAR DÉFAUT sans timestamp est revendiqué « modifié maintenant », pour
     // que l'appareil historique pousse ses vrais réglages au premier passage.
@@ -303,17 +314,18 @@ class CardProvider extends ChangeNotifier {
     if (remote == null) {
       // Ligne absente (première sync) : ne pousser que s'il y a quelque chose.
       if (local.leitnerUpdatedAt > 0 || local.ltdsUpdatedAt > 0) {
-        await SupabaseService.upsertUserSettings(local);
+        return SupabaseService.upsertUserSettings(local);
       }
-      return;
+      return true;
     }
 
     await applyRemoteSettings(remote);
 
     // Pousse le résultat si au moins une section locale était plus récente.
     if (local.newerThan(remote)) {
-      await SupabaseService.upsertUserSettings(local.merge(remote));
+      return SupabaseService.upsertUserSettings(local.merge(remote));
     }
+    return true;
   }
 
   /// Applique les sections de [remote] plus récentes que l'état local.
@@ -355,7 +367,8 @@ class CardProvider extends ChangeNotifier {
     if (_syncCredentials.enabled) {
       _isSyncing = true;
       notifyListeners();
-      await SupabaseService.upsertCard(stamped);
+      final synced = await SupabaseService.upsertCard(stamped);
+      if (!synced) _syncError = true;
       _isSyncing = false;
     }
 
@@ -385,14 +398,22 @@ class CardProvider extends ChangeNotifier {
 
   /// Supprime une carte
   Future<void> deleteCard(String id) async {
-    _cards.removeWhere((c) => c.id == id);
+    final index = _cards.indexWhere((card) => card.id == id);
+    if (index == -1) return;
+
+    final deleted = _cards.removeAt(index);
     await StorageService.saveCards(_cards);
 
     if (_syncCredentials.enabled) {
       _isSyncing = true;
       notifyListeners();
-      await SupabaseService.deleteCard(id);
+      final synced = await SupabaseService.deleteCard(id);
       _isSyncing = false;
+      if (!synced) {
+        _cards.insert(index, deleted);
+        await StorageService.saveCards(_cards);
+        _syncError = true;
+      }
     }
 
     notifyListeners();
@@ -573,8 +594,9 @@ class CardProvider extends ChangeNotifier {
 
   /// Pousse l'état local des réglages vers Supabase (si la sync est prête).
   Future<void> _pushSettings() async {
-    if (!_syncCredentials.enabled || !SupabaseService.isReady) return;
-    await SupabaseService.upsertUserSettings(_localSettings);
+    if (!_syncCredentials.enabled) return;
+    final synced = await SupabaseService.upsertUserSettings(_localSettings);
+    if (!synced) _syncError = true;
   }
 
   /// Replace les cartes quand le nombre de boîtes change.
@@ -634,8 +656,9 @@ class CardProvider extends ChangeNotifier {
     if (changed.isEmpty) return;
 
     await StorageService.saveCards(_cards);
-    if (_syncCredentials.enabled && SupabaseService.isReady) {
-      await SupabaseService.upsertCards(changed);
+    if (_syncCredentials.enabled) {
+      final synced = await SupabaseService.upsertCards(changed);
+      if (!synced) _syncError = true;
     }
   }
 
@@ -814,9 +837,12 @@ class CardProvider extends ChangeNotifier {
       if (_syncCredentials.enabled) {
         _isSyncing = true;
         notifyListeners();
+        var writesSucceeded = true;
         for (final card in changed.values) {
-          await SupabaseService.upsertCard(card);
+          final synced = await SupabaseService.upsertCard(card);
+          writesSucceeded = synced && writesSucceeded;
         }
+        if (!writesSucceeded) _syncError = true;
         _isSyncing = false;
       }
     }

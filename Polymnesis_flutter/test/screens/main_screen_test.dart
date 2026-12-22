@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:polymnesis/models/models.dart';
 import 'package:polymnesis/main.dart';
 import 'package:polymnesis/providers/card_provider.dart';
 
@@ -93,6 +94,21 @@ void main() {
       expect(provider.cardCount, 3);
       // Le badge '3' du Pokédex est visible dans la barre de navigation.
       expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('signale les changements conservés mais non synchronisés',
+        (tester) async {
+      final provider = await mountMainScreen(tester);
+      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+      await provider.saveCard(buildCard(id: 'a', answer: 'Mise à jour'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Échec de synchronisation Supabase. Les changements restent sur cet appareil.',
+        ),
+        findsOneWidget,
+      );
     });
   });
 
