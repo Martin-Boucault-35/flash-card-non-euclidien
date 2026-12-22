@@ -120,6 +120,35 @@ void main() {
   });
 
   group('union de l\'historique (#26)', () {
+    test('les ids d’événement préservent les révisions rapprochées', () {
+      final first = CardEvent(
+        type: CardEventType.correct,
+        fromBox: 1,
+        toBox: 2,
+        at: 1234,
+        eventId: 'review-1',
+      );
+      final second = CardEvent(
+        type: CardEventType.correct,
+        fromBox: 2,
+        toBox: 3,
+        at: 1234,
+        eventId: 'review-2',
+      );
+      final duplicateFirst = first;
+
+      final result = reconcileCards(
+        local: [card(id: 'X', answer: 'Alpha', history: [first, second])],
+        remote: [
+          card(id: 'X', answer: 'Alpha', history: [duplicateFirst]),
+        ],
+      );
+
+      expect(result.merged.single.history, hasLength(2));
+      expect(result.merged.single.history.map((event) => event.eventId),
+          ['review-1', 'review-2']);
+    });
+
     test('fusion : les historiques des 2 appareils sont réunis, triés, dédupliqués',
         () {
       final local = [

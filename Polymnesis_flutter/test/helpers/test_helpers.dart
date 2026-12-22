@@ -126,8 +126,11 @@ void installFakeNotifications() {
 ///
 /// Appelez [seedPrefs] avant si vous voulez un jeu de cartes connu. Sans seed,
 /// le provider charge les [initialCards] (4 cartes) au premier lancement.
-Future<CardProvider> makeInitializedProvider() async {
-  final provider = CardProvider();
+Future<CardProvider> makeInitializedProvider({
+  Future<bool> Function(List<FlashCard>)? upsertPendingReviews,
+}) async {
+  final provider =
+      CardProvider(upsertPendingReviews: upsertPendingReviews);
   await provider.initialize();
   return provider;
 }

@@ -29,7 +29,7 @@ List<String> _unionCaseInsensitive(Iterable<String> items) {
   return out;
 }
 
-/// Union dédupliquée des historiques (clé at|type|toBox), triée par date.
+/// Union dédupliquée des historiques (id stable, ou clé historique), triée par date.
 /// Jamais « freshest wins » : on perdrait la vie de la carte vue par l'un
 /// des deux appareils.
 List<CardEvent> _unionHistory(Iterable<CardEvent> events) {

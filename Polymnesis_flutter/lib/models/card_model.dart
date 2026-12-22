@@ -134,6 +134,27 @@ class FlashCard {
     };
   }
 
+  /// Représentation des champs synchronisables automatiquement.
+  ///
+  /// Les révisions marquées comme en attente restent locales : leur progression
+  /// et leurs événements ne partent que lors de la synchronisation confirmée.
+  Map<String, dynamic> toSyncJson() {
+    final pendingReviews =
+        history.where((event) => event.pendingManualSync).toList();
+    if (pendingReviews.isEmpty) return toJson();
+
+    final firstPending = pendingReviews.first;
+    final json = toJson()
+      ..['leitnerBox'] = firstPending.fromBox
+      ..['nextReviewAt'] =
+          firstPending.previousNextReviewAt ?? nextReviewAt
+      ..['history'] = history
+          .where((event) => !event.pendingManualSync)
+          .map((event) => event.toJson())
+          .toList();
+    return json;
+  }
+
   /// Toutes les réponses considérées comme correctes (principale + variantes),
   /// après normalisation et dédoublonnage. Utilisé pour la correction en jeu.
   List<String> get allAcceptedNormalized {
