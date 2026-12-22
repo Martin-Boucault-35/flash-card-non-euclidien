@@ -94,6 +94,8 @@ sur un autre appareil). Le premier passage restaure toutes les cartes; les suiva
 récupèrent que celles modifiées depuis le dernier passage réussi. En cas d'échec, le
 curseur n'avance pas et les changements sont retentés au prochain passage. Les révisions
 faites hors ligne restent locales jusqu'à leur envoi explicite depuis l'onglet Sync.
+L'app indique « Mode hors ligne » si le test réel d'accès Supabase échoue; les changements
+de réseau et le retour au premier plan actualisent cet état sans lancer de sync automatique.
 
 ## 🗄️ Archive des quiz (backup)
 

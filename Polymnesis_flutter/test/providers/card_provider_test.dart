@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:polymnesis/constants.dart';
 import 'package:polymnesis/models/models.dart';
+import 'package:polymnesis/providers/card_provider.dart';
 import 'package:polymnesis/services/storage_service.dart';
 
 import '../helpers/test_helpers.dart';
@@ -69,6 +74,75 @@ void main() {
 
       expect(provider.isSyncing, isFalse);
       expect(provider.syncCredentials.enabled, isFalse);
+    });
+  });
+
+  group('CardProvider - état de connexion Supabase (#55)', () {
+    test(
+      'suit la connectivité réseau et confirme l’accès réel à Supabase',
+      () async {
+        seedPrefs(
+          cards: [buildCard(id: 'a')],
+          syncCreds: {
+            'url': 'https://example.supabase.co',
+            'key': 'test-key',
+            'enabled': true,
+          },
+        );
+        final connectivity =
+            StreamController<List<ConnectivityResult>>.broadcast();
+        final client = FakeCardSyncClient();
+        final provider = CardProvider(
+          syncClient: client,
+          connectivityChanges: connectivity.stream,
+        );
+        addTearDown(() async {
+          provider.dispose();
+          await connectivity.close();
+        });
+
+        await provider.initialize();
+        expect(provider.connectionStatus, SyncConnectionStatus.connected);
+
+        connectivity.add([ConnectivityResult.none]);
+        await Future<void>.delayed(Duration.zero);
+        expect(provider.connectionStatus, SyncConnectionStatus.disconnected);
+
+        client.connectionCheckSucceeds = false;
+        connectivity.add([ConnectivityResult.wifi]);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          provider.connectionStatus,
+          SyncConnectionStatus.disconnected,
+          reason: 'a network interface does not prove Supabase is reachable',
+        );
+
+        client.connectionCheckSucceeds = true;
+        connectivity.add([ConnectivityResult.wifi]);
+        await Future<void>.delayed(Duration.zero);
+        expect(provider.connectionStatus, SyncConnectionStatus.connected);
+        expect(
+          client.fetchCursors,
+          hasLength(1),
+          reason: 'a connectivity check must not start a synchronization',
+        );
+
+        final callsBeforeResume = client.connectionCheckCalls;
+        provider.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await Future<void>.delayed(Duration.zero);
+        expect(client.connectionCheckCalls, callsBeforeResume + 1);
+      },
+    );
+
+    test('treats incomplete sync credentials as not configured', () async {
+      seedPrefs(
+        cards: [buildCard()],
+        syncCreds: {'enabled': true, 'url': '', 'key': ''},
+      );
+      final provider = await makeInitializedProvider();
+
+      expect(provider.connectionStatus, SyncConnectionStatus.disabled);
+      provider.dispose();
     });
   });
 

@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import '../models/models.dart';
@@ -13,6 +17,8 @@ enum ImportKind {
   triggerAdded, // indice ajouté à une carte existante
   alreadyPresent, // question déjà présente (rien de nouveau)
 }
+
+enum SyncConnectionStatus { disabled, connected, disconnected }
 
 class ImportedQuestion {
   final String answer;
@@ -80,15 +86,21 @@ class LtdsImportResult {
 }
 
 /// Provider principal pour la gestion des cartes et de la synchronisation
-class CardProvider extends ChangeNotifier {
+class CardProvider extends ChangeNotifier with WidgetsBindingObserver {
   CardProvider({
     CardSyncClient? syncClient,
     Future<bool> Function(List<FlashCard>)? upsertPendingReviews,
+    Stream<List<ConnectivityResult>>? connectivityChanges,
   }) : _syncClient = syncClient ?? const SupabaseCardSyncClient(),
-       _upsertPendingReviews = upsertPendingReviews;
+       _upsertPendingReviews = upsertPendingReviews,
+       _connectivityChanges = connectivityChanges;
 
   final CardSyncClient _syncClient;
   final Future<bool> Function(List<FlashCard>)? _upsertPendingReviews;
+  final Stream<List<ConnectivityResult>>? _connectivityChanges;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  bool _observingLifecycle = false;
+  int _connectionCheckGeneration = 0;
 
   List<FlashCard> _cards = [];
   SyncCredentials _syncCredentials = SyncCredentials();
@@ -97,6 +109,7 @@ class CardProvider extends ChangeNotifier {
   bool _isSyncing = false;
   bool _syncError = false;
   bool _isInitialized = false;
+  SyncConnectionStatus _connectionStatus = SyncConnectionStatus.disabled;
   FlashCard? _editingCard;
 
   // Tableau "jours importés" (issue #7) — calculé depuis l'archive Supabase.
@@ -130,6 +143,7 @@ class CardProvider extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   bool get syncError => _syncError;
   bool get isInitialized => _isInitialized;
+  SyncConnectionStatus get connectionStatus => _connectionStatus;
   FlashCard? get editingCard => _editingCard;
   int get cardCount => _cards.where((card) => card.deletedAt == null).length;
   List<DayImportStatus> get importedDays => List.unmodifiable(_importedDays);
@@ -152,6 +166,7 @@ class CardProvider extends ChangeNotifier {
     // Charger les credentials de sync
     _syncCredentials = StorageService.loadSyncCredentials();
     _cardsSyncCursor = StorageService.loadCardsSyncCursor(_syncCredentials.url);
+    _startConnectionMonitoring();
 
     // Charger les paramètres Leitner
     _leitnerSettings = StorageService.loadLeitnerSettings();
@@ -263,9 +278,13 @@ class CardProvider extends ChangeNotifier {
 
   /// Réconcilie local ⇄ Supabase sans envoyer les révisions en attente.
   Future<void> performSync() async {
-    if (!_syncCredentials.enabled) return;
+    if (!_syncCredentials.enabled || !_syncCredentials.isConfigured) {
+      _setConnectionStatus(SyncConnectionStatus.disabled);
+      return;
+    }
     if (!_syncClient.isReady) {
       _syncError = true;
+      _setConnectionStatus(SyncConnectionStatus.disconnected);
       notifyListeners();
       return;
     }
@@ -283,6 +302,7 @@ class CardProvider extends ChangeNotifier {
         updatedSince: cursor,
       );
       if (remoteCards != null) {
+        _setConnectionStatus(SyncConnectionStatus.connected);
         final localSnapshot = List<FlashCard>.from(_cards);
         final isFullSync = cursor == null;
         final remoteById = {for (final card in remoteCards) card.id: card};
@@ -374,10 +394,12 @@ class CardProvider extends ChangeNotifier {
         }
         _syncError = _syncError || !writesSucceeded;
       } else {
+        _setConnectionStatus(SyncConnectionStatus.disconnected);
         _syncError = true; // fetch a échoué (Supabase injoignable/en pause ?)
       }
     } catch (e) {
       debugPrint('Sync error: $e');
+      _setConnectionStatus(SyncConnectionStatus.disconnected);
       _syncError = true;
     }
 
@@ -681,16 +703,107 @@ class CardProvider extends ChangeNotifier {
 
   /// Met à jour les credentials de synchronisation
   Future<void> updateSyncCredentials(SyncCredentials creds) async {
+    _connectionCheckGeneration++;
     _syncCredentials = creds;
     _cardsSyncCursor = StorageService.loadCardsSyncCursor(creds.url);
     await StorageService.saveSyncCredentials(creds);
 
     if (creds.enabled && creds.isConfigured) {
+      _startConnectionMonitoring();
       await _syncClient.reinitialize(creds);
       await performSync();
+    } else {
+      await _stopConnectionMonitoring();
+      _setConnectionStatus(SyncConnectionStatus.disabled);
     }
 
     notifyListeners();
+  }
+
+  void _startConnectionMonitoring() {
+    if (!_syncCredentials.enabled || !_syncCredentials.isConfigured) {
+      _setConnectionStatus(SyncConnectionStatus.disabled);
+      return;
+    }
+
+    if (!_observingLifecycle) {
+      WidgetsBinding.instance.addObserver(this);
+      _observingLifecycle = true;
+    }
+    _connectivitySubscription ??=
+        (_connectivityChanges ?? Connectivity().onConnectivityChanged).listen(
+          _handleConnectivityChanged,
+          onError: (Object error, StackTrace stackTrace) {
+            debugPrint('Connectivity monitoring error: $error');
+          },
+        );
+  }
+
+  void _handleConnectivityChanged(List<ConnectivityResult> results) {
+    if (!_syncCredentials.enabled || !_syncCredentials.isConfigured) {
+      _setConnectionStatus(SyncConnectionStatus.disabled);
+      return;
+    }
+
+    final hasNetwork = results.any(
+      (result) => result != ConnectivityResult.none,
+    );
+    if (!hasNetwork) {
+      _setConnectionStatus(SyncConnectionStatus.disconnected);
+      return;
+    }
+
+    unawaited(_checkSupabaseConnection());
+  }
+
+  void _setConnectionStatus(SyncConnectionStatus status) {
+    if (_connectionStatus == status) return;
+    _connectionStatus = status;
+    notifyListeners();
+  }
+
+  Future<void> _checkSupabaseConnection() async {
+    if (!_syncCredentials.enabled || !_syncCredentials.isConfigured) {
+      _setConnectionStatus(SyncConnectionStatus.disabled);
+      return;
+    }
+
+    final generation = ++_connectionCheckGeneration;
+    final connected =
+        _syncClient.isReady && await _syncClient.checkConnection();
+    if (generation != _connectionCheckGeneration) return;
+    _setConnectionStatus(
+      connected
+          ? SyncConnectionStatus.connected
+          : SyncConnectionStatus.disconnected,
+    );
+  }
+
+  Future<void> _stopConnectionMonitoring() async {
+    if (_observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observingLifecycle = false;
+    }
+    await _connectivitySubscription?.cancel();
+    _connectivitySubscription = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _syncCredentials.enabled &&
+        _syncCredentials.isConfigured) {
+      unawaited(_checkSupabaseConnection());
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_observingLifecycle) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
+    unawaited(_connectivitySubscription?.cancel());
+    super.dispose();
   }
 
   /// Filtre les cartes par thème, boîte Leitner et terme de recherche
