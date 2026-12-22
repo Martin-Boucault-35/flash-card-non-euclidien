@@ -666,6 +666,82 @@ void main() {
       },
     );
 
+    test(
+      'la confirmation fusionne les révisions déjà envoyées par un autre appareil',
+      () async {
+        final baseCard = buildCard(id: 'a', leitnerBox: 1);
+        final remoteReview = CardEvent(
+          type: CardEventType.correct,
+          fromBox: 1,
+          toBox: 2,
+          at: 2000,
+          eventId: 'remote-review',
+          cardId: 'a',
+        );
+        final client = FakeCardSyncClient()..remoteCards = [baseCard];
+        seedPrefs(cards: [baseCard]);
+        final provider = await makeInitializedProvider(syncClient: client);
+        await provider.updateSyncCredentials(
+          SyncCredentials(
+            url: 'https://example.supabase.co',
+            key: 'test-key',
+            enabled: true,
+          ),
+        );
+
+        final otherDeviceBase = provider.cards.single;
+        await provider.leitnerCorrect(provider.cards.single);
+        final localReview = provider.pendingReviewEvents.single;
+        client.remoteCards = [
+          otherDeviceBase.copyWith(
+            leitnerBox: 2,
+            nextReviewAt: 3000,
+            updatedAt: 2000,
+            history: [...otherDeviceBase.history, remoteReview],
+          ),
+        ];
+
+        expect(await provider.syncPendingReviews(), isTrue);
+
+        expect(client.requestedCardIds.last, ['a']);
+        final uploaded = client.upsertedCards.last.single;
+        expect(
+          uploaded.history.map((event) => event.eventId),
+          containsAll(['remote-review', localReview.eventId]),
+        );
+        expect(
+          uploaded.history.where((event) => event.pendingManualSync),
+          isEmpty,
+        );
+        expect(
+          provider.cards.single.history.map((event) => event.eventId),
+          containsAll(['remote-review', localReview.eventId]),
+        );
+        expect(provider.pendingReviewCount, 0);
+      },
+    );
+
+    test('un échec de lecture distante conserve la file locale', () async {
+      final client = FakeCardSyncClient();
+      seedPrefs(cards: [buildCard(id: 'a')]);
+      final provider = await makeInitializedProvider(syncClient: client);
+      await provider.updateSyncCredentials(
+        SyncCredentials(
+          url: 'https://example.supabase.co',
+          key: 'test-key',
+          enabled: true,
+        ),
+      );
+      await provider.leitnerCorrect(provider.cards.single);
+      client.fetchSelectedCardsSucceeds = false;
+      final upsertCallsBefore = client.upsertedCards.length;
+
+      expect(await provider.syncPendingReviews(), isFalse);
+      expect(provider.pendingReviewCount, 1);
+      expect(client.upsertedCards, hasLength(upsertCallsBefore));
+      expect(provider.syncError, isTrue);
+    });
+
     test('addCard ajoute un événement created', () async {
       seedPrefs(cards: [buildCard(id: 'seed')]);
       final provider = await makeInitializedProvider();

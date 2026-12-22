@@ -156,9 +156,11 @@ class FakeCardSyncClient implements CardSyncClient {
   List<FlashCard> upsertedSingles = [];
   List<SyncedSettings> upsertedSettings = [];
   List<DateTime?> fetchCursors = [];
+  List<List<String>> requestedCardIds = [];
   int settingsFetchCalls = 0;
   SyncedSettings? remoteSettings;
   List<FlashCard>? Function(DateTime? updatedSince)? onFetchRemoteCards;
+  bool fetchSelectedCardsSucceeds = true;
 
   @override
   bool get isReady => ready;
@@ -179,6 +181,13 @@ class FakeCardSyncClient implements CardSyncClient {
   Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince}) async {
     fetchCursors.add(updatedSince);
     return onFetchRemoteCards?.call(updatedSince) ?? remoteCards;
+  }
+
+  @override
+  Future<List<FlashCard>?> fetchRemoteCardsByIds(List<String> ids) async {
+    requestedCardIds.add(List.unmodifiable(ids));
+    if (!fetchSelectedCardsSucceeds) return null;
+    return remoteCards.where((card) => ids.contains(card.id)).toList();
   }
 
   @override

@@ -206,6 +206,16 @@ void main() {
       expect(order, contains('id.asc'));
     });
 
+    test('récupère uniquement les cartes demandées par identifiant', () async {
+      responseRows = [_remoteRow('a', 100)];
+
+      final cards = await SupabaseService.fetchRemoteCardsByIds(['a']);
+
+      expect(cards?.map((card) => card.id), ['a']);
+      expect(requests, hasLength(1));
+      expect(requests.single.url.queryParameters['id'], 'in.("a")');
+    });
+
     test(
       'une synchronisation complète pagine au-delà de 1000 cartes',
       () async {
