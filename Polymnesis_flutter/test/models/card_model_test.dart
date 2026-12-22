@@ -112,6 +112,7 @@ void main() {
       expect(restored.createdAt, card.createdAt);
       expect(restored.leitnerBox, card.leitnerBox);
       expect(restored.nextReviewAt, card.nextReviewAt);
+      expect(restored.deletedAt, isNull);
     });
 
     test('toJson sérialise le thème via displayName', () {
@@ -290,6 +291,19 @@ void main() {
 
     test('défaut = createdAt', () {
       expect(card(createdAt: 500).updatedAt, 500);
+    });
+
+    group('FlashCard.deletedAt', () {
+      test('round-trip JSON et copyWith préservent le tombstone', () {
+        final card = buildJsonCard().copyWith(deletedAt: 42);
+
+        expect(FlashCard.fromJson(card.toJson()).deletedAt, 42);
+        expect(card.copyWith(answer: 'B').deletedAt, 42);
+      });
+
+      test('les cartes historiques sans deletedAt restent actives', () {
+        expect(FlashCard.fromJson({'id': 'old'}).deletedAt, isNull);
+      });
     });
 
     test('valeur explicite conservée', () {

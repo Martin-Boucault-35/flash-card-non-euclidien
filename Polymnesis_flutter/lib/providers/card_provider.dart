@@ -97,7 +97,8 @@ class CardProvider extends ChangeNotifier {
   int _ltdsUpdatedAt = 0;
 
   // Getters
-  List<FlashCard> get cards => List.unmodifiable(_cards);
+  List<FlashCard> get cards =>
+      List.unmodifiable(_cards.where((card) => card.deletedAt == null));
   SyncCredentials get syncCredentials => _syncCredentials;
   LeitnerSettings get leitnerSettings => _leitnerSettings;
   LtdsSettings get ltdsSettings => _ltdsSettings;
@@ -105,7 +106,7 @@ class CardProvider extends ChangeNotifier {
   bool get syncError => _syncError;
   bool get isInitialized => _isInitialized;
   FlashCard? get editingCard => _editingCard;
-  int get cardCount => _cards.length;
+  int get cardCount => _cards.where((card) => card.deletedAt == null).length;
   List<DayImportStatus> get importedDays => List.unmodifiable(_importedDays);
   bool get loadingImportedDays => _loadingImportedDays;
   DateTime? get importedDaysComputedAt => _importedDaysAt == null
@@ -222,6 +223,7 @@ class CardProvider extends ChangeNotifier {
 
   /// Vrai si [c] est une carte de démo NON modifiée (à ne pas pousser au cloud).
   bool _isPristineSeed(FlashCard c) {
+    if (c.deletedAt != null) return false;
     final seed = _seedById[c.id];
     if (seed == null) return false;
     return seed.answer == c.answer && listEquals(seed.triggers, c.triggers);
@@ -261,12 +263,6 @@ class CardProvider extends ChangeNotifier {
               await SupabaseService.upsertCards(result.toUpsert) &&
                   writesSucceeded;
         }
-        if (result.remoteOrphanIds.isNotEmpty) {
-          writesSucceeded =
-              await SupabaseService.deleteCards(result.remoteOrphanIds) &&
-                  writesSucceeded;
-        }
-
         // Les réglages suivent le même cycle que les cartes (#42).
         writesSucceeded = await _syncSettings() && writesSucceeded;
         _syncError = _syncError || !writesSucceeded;
@@ -351,10 +347,12 @@ class CardProvider extends ChangeNotifier {
 
   /// Ajoute ou met à jour une carte
   Future<void> saveCard(FlashCard card) async {
+    final existingIndex = _cards.indexWhere((c) => c.id == card.id);
+    if (existingIndex != -1 && _cards[existingIndex].deletedAt != null) return;
+
     // Toute écriture utilisateur horodate la carte (arbitre de sync).
     final stamped =
         card.copyWith(updatedAt: DateTime.now().millisecondsSinceEpoch);
-    final existingIndex = _cards.indexWhere((c) => c.id == stamped.id);
 
     if (existingIndex != -1) {
       _cards[existingIndex] = stamped;
@@ -399,21 +397,19 @@ class CardProvider extends ChangeNotifier {
   /// Supprime une carte
   Future<void> deleteCard(String id) async {
     final index = _cards.indexWhere((card) => card.id == id);
-    if (index == -1) return;
+    if (index == -1 || _cards[index].deletedAt != null) return;
 
-    final deleted = _cards.removeAt(index);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final deleted = _cards[index].copyWith(deletedAt: now, updatedAt: now);
+    _cards[index] = deleted;
     await StorageService.saveCards(_cards);
 
     if (_syncCredentials.enabled) {
       _isSyncing = true;
       notifyListeners();
-      final synced = await SupabaseService.deleteCard(id);
+      final synced = await SupabaseService.upsertCard(deleted);
       _isSyncing = false;
-      if (!synced) {
-        _cards.insert(index, deleted);
-        await StorageService.saveCards(_cards);
-        _syncError = true;
-      }
+      if (!synced) _syncError = true;
     }
 
     notifyListeners();
@@ -447,6 +443,8 @@ class CardProvider extends ChangeNotifier {
   /// Filtre les cartes par thème, boîte Leitner et terme de recherche
   List<FlashCard> filterCards({String? searchTerm, FlashCardTheme? theme, int? leitnerBox}) {
     return _cards.where((card) {
+      if (card.deletedAt != null) return false;
+
       // Filtre par thème
       if (theme != null && card.theme != theme) {
         return false;
@@ -474,8 +472,8 @@ class CardProvider extends ChangeNotifier {
   /// Récupère les cartes pour une partie selon la config
   List<FlashCard> getCardsForGame(List<String> themes, int count) {
     var pool = themes.isEmpty
-        ? List<FlashCard>.from(_cards)
-        : _cards.where((c) => themes.contains(c.theme.displayName)).toList();
+        ? List<FlashCard>.from(cards)
+        : cards.where((c) => themes.contains(c.theme.displayName)).toList();
 
     pool.shuffle();
     return pool.take(count).toList();
@@ -484,9 +482,9 @@ class CardProvider extends ChangeNotifier {
   /// Compte le nombre de cartes disponibles selon les thèmes sélectionnés
   int getCardCountForThemes(List<String> themes) {
     if (themes.isEmpty) {
-      return _cards.length;
+      return cardCount;
     }
-    return _cards.where((c) => themes.contains(c.theme.displayName)).length;
+    return cards.where((c) => themes.contains(c.theme.displayName)).length;
   }
 
   // ==================== Leitner System ====================
@@ -495,7 +493,10 @@ class CardProvider extends ChangeNotifier {
   List<FlashCard> getDailyCards() {
     final now = DateTime.now().millisecondsSinceEpoch;
     return _cards
-        .where((c) => c.nextReviewAt <= now && c.leitnerBox <= _leitnerSettings.boxCount)
+        .where((c) =>
+            c.deletedAt == null &&
+            c.nextReviewAt <= now &&
+            c.leitnerBox <= _leitnerSettings.boxCount)
         .toList()
       ..shuffle();
   }
@@ -694,7 +695,7 @@ class CardProvider extends ChangeNotifier {
       if (archive == null) return; // erreur réseau : on garde le cache existant
 
       final local = <String>{
-        for (final c in _cards) ...c.allAcceptedNormalized,
+        for (final c in cards) ...c.allAcceptedNormalized,
       };
       _importedDays = computeDayStatuses(
         archiveAnswersByDay: archive,
@@ -767,7 +768,9 @@ class CardProvider extends ChangeNotifier {
           questionsFound++;
           final normAnswer = q.answer.toLowerCase().trim();
           final idx = _cards.indexWhere(
-            (c) => c.answer.toLowerCase().trim() == normAnswer,
+            (c) =>
+                c.deletedAt == null &&
+                c.answer.toLowerCase().trim() == normAnswer,
           );
 
           if (idx == -1) {
