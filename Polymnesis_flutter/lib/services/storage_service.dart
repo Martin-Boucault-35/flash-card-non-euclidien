@@ -11,6 +11,7 @@ class StorageService {
   static const String _importedDaysKey = 'polymnesis-imported-days';
   static const String _leitnerUpdatedAtKey = 'polymnesis-leitner-updated-at';
   static const String _ltdsUpdatedAtKey = 'polymnesis-ltds-updated-at';
+  static const String _cardsSyncCursorKey = 'polymnesis-cards-sync-cursor';
 
   static SharedPreferences? _prefs;
 
@@ -65,6 +66,36 @@ class StorageService {
   static Future<void> saveSyncCredentials(SyncCredentials creds) async {
     if (_prefs == null) return;
     await _prefs!.setString(_syncCredsKey, jsonEncode(creds.toJson()));
+  }
+
+  /// Horodatage du dernier passage de synchronisation réussi par projet.
+  static DateTime? loadCardsSyncCursor(String projectUrl) {
+    final raw = _prefs?.getString(_cardsSyncCursorKey);
+    if (raw == null) return null;
+
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      if (json['projectUrl'] != projectUrl) return null;
+      final timestamp = json['updatedSince'] as String?;
+      return timestamp == null ? null : DateTime.tryParse(timestamp)?.toUtc();
+    } catch (e) {
+      print('Error loading cards sync cursor: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> saveCardsSyncCursor(
+    String projectUrl,
+    DateTime updatedSince,
+  ) async {
+    if (_prefs == null) return false;
+    return _prefs!.setString(
+      _cardsSyncCursorKey,
+      jsonEncode({
+        'projectUrl': projectUrl,
+        'updatedSince': updatedSince.toUtc().toIso8601String(),
+      }),
+    );
   }
 
   /// Charge les paramètres Leitner
@@ -147,7 +178,8 @@ class StorageService {
   }
 
   /// Charge le tableau mis en cache. `at` est null si jamais calculé.
-  static (List<DayImportStatus> days, int? computedAtMillis) loadImportedDays() {
+  static (List<DayImportStatus> days, int? computedAtMillis)
+  loadImportedDays() {
     if (_prefs == null) return (const [], null);
 
     final String? jsonString = _prefs!.getString(_importedDaysKey);

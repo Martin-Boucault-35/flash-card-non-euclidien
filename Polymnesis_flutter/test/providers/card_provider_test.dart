@@ -34,24 +34,28 @@ void main() {
   });
 
   group('CardProvider - initialisation', () {
-    test('prefs vides => sème les 4 initialCards et passe isInitialized à true',
-        () async {
-      seedPrefs(); // aucun seed de cartes => premier lancement
-      final provider = await makeInitializedProvider();
+    test(
+      'prefs vides => sème les 4 initialCards et passe isInitialized à true',
+      () async {
+        seedPrefs(); // aucun seed de cartes => premier lancement
+        final provider = await makeInitializedProvider();
 
-      expect(provider.isInitialized, isTrue);
-      expect(provider.cardCount, initialCards.length);
-      expect(provider.cardCount, 4);
-      // Les ids des cartes par défaut sont présents.
-      final ids = provider.cards.map((c) => c.id).toSet();
-      expect(ids, containsAll(<String>{'1', '2', '3', '4'}));
-    });
+        expect(provider.isInitialized, isTrue);
+        expect(provider.cardCount, initialCards.length);
+        expect(provider.cardCount, 4);
+        // Les ids des cartes par défaut sont présents.
+        final ids = provider.cards.map((c) => c.id).toSet();
+        expect(ids, containsAll(<String>{'1', '2', '3', '4'}));
+      },
+    );
 
     test('prefs semées => charge exactement les cartes stockées', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a', answer: 'Alpha'),
-        buildCard(id: 'b', answer: 'Beta'),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'a', answer: 'Alpha'),
+          buildCard(id: 'b', answer: 'Beta'),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       expect(provider.isInitialized, isTrue);
@@ -69,40 +73,46 @@ void main() {
   });
 
   group('CardProvider - CRUD addCard', () {
-    test('insère en tête, génère un uuid non vide et incrémente cardCount',
-        () async {
-      seedPrefs(cards: [buildCard(id: 'old', answer: 'Ancienne')]);
-      final provider = await makeInitializedProvider();
+    test(
+      'insère en tête, génère un uuid non vide et incrémente cardCount',
+      () async {
+        seedPrefs(
+          cards: [buildCard(id: 'old', answer: 'Ancienne')],
+        );
+        final provider = await makeInitializedProvider();
 
-      await provider.addCard(
-        theme: FlashCardTheme.sciences,
-        answer: 'Nouvelle',
-        triggers: const ['indice'],
-      );
+        await provider.addCard(
+          theme: FlashCardTheme.sciences,
+          answer: 'Nouvelle',
+          triggers: const ['indice'],
+        );
 
-      expect(provider.cardCount, 2);
-      final first = provider.cards.first;
-      expect(first.answer, 'Nouvelle');
-      expect(first.theme, FlashCardTheme.sciences);
-      expect(first.id, isNotEmpty);
-      expect(first.id, isNot('old'));
-    });
+        expect(provider.cardCount, 2);
+        final first = provider.cards.first;
+        expect(first.answer, 'Nouvelle');
+        expect(first.theme, FlashCardTheme.sciences);
+        expect(first.id, isNotEmpty);
+        expect(first.id, isNot('old'));
+      },
+    );
 
-    test('trim la réponse et supprime les indices vides / espaces seuls',
-        () async {
-      seedPrefs(cards: []);
-      final provider = await makeInitializedProvider();
+    test(
+      'trim la réponse et supprime les indices vides / espaces seuls',
+      () async {
+        seedPrefs(cards: []);
+        final provider = await makeInitializedProvider();
 
-      await provider.addCard(
-        theme: FlashCardTheme.histoire,
-        answer: '  Napoléon  ',
-        triggers: const ['empereur', '', '   ', 'corse'],
-      );
+        await provider.addCard(
+          theme: FlashCardTheme.histoire,
+          answer: '  Napoléon  ',
+          triggers: const ['empereur', '', '   ', 'corse'],
+        );
 
-      final card = provider.cards.first;
-      expect(card.answer, 'Napoléon');
-      expect(card.triggers, ['empereur', 'corse']);
-    });
+        final card = provider.cards.first;
+        expect(card.answer, 'Napoléon');
+        expect(card.triggers, ['empereur', 'corse']);
+      },
+    );
 
     test('chaque addCard génère un id unique', () async {
       seedPrefs(cards: []);
@@ -126,10 +136,12 @@ void main() {
 
   group('CardProvider - saveCard', () {
     test('id existant => mise à jour en place, cardCount inchangé', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a', answer: 'Avant'),
-        buildCard(id: 'b', answer: 'Beta'),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'a', answer: 'Avant'),
+          buildCard(id: 'b', answer: 'Beta'),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       await provider.saveCard(buildCard(id: 'a', answer: 'Après'));
@@ -140,7 +152,9 @@ void main() {
     });
 
     test('id nouveau => insertion en tête', () async {
-      seedPrefs(cards: [buildCard(id: 'a', answer: 'Alpha')]);
+      seedPrefs(
+        cards: [buildCard(id: 'a', answer: 'Alpha')],
+      );
       final provider = await makeInitializedProvider();
 
       await provider.saveCard(buildCard(id: 'z', answer: 'Zeta'));
@@ -152,10 +166,12 @@ void main() {
 
   group('CardProvider - deleteCard', () {
     test('supprime la carte ciblée', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a'),
-        buildCard(id: 'b'),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'a'),
+          buildCard(id: 'b'),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       await provider.deleteCard('a');
@@ -165,7 +181,12 @@ void main() {
     });
 
     test('tombstone persistant exclu des vues et des jeux', () async {
-      seedPrefs(cards: [buildCard(id: 'a'), buildCard(id: 'b')]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'a'),
+          buildCard(id: 'b'),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       await provider.deleteCard('a');
@@ -175,15 +196,24 @@ void main() {
       expect(provider.filterCards().map((card) => card.id), ['b']);
       expect(provider.getCardsForGame([], 10).map((card) => card.id), ['b']);
       expect(provider.getDailyCards().map((card) => card.id), ['b']);
-      expect(StorageService.loadCards().singleWhere((card) => card.id == 'a')
-          .deletedAt, isNotNull);
+      expect(
+        StorageService.loadCards()
+            .singleWhere((card) => card.id == 'a')
+            .deletedAt,
+        isNotNull,
+      );
 
       final restarted = await makeInitializedProvider();
       expect(restarted.cards.map((card) => card.id), ['b']);
     });
 
     test('id inconnu => aucune modification', () async {
-      seedPrefs(cards: [buildCard(id: 'a'), buildCard(id: 'b')]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'a'),
+          buildCard(id: 'b'),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       await provider.deleteCard('inexistant');
@@ -211,26 +241,31 @@ void main() {
 
   group('CardProvider - filterCards', () {
     Future<dynamic> seededProvider() {
-      seedPrefs(cards: [
-        buildCard(
+      seedPrefs(
+        cards: [
+          buildCard(
             id: 'h1',
             theme: FlashCardTheme.histoire,
             answer: 'Charles V',
             triggers: const ['Roi sage'],
-            leitnerBox: 1),
-        buildCard(
+            leitnerBox: 1,
+          ),
+          buildCard(
             id: 'g1',
             theme: FlashCardTheme.geographie,
             answer: 'Stromboli',
             triggers: const ['Volcan Italie'],
-            leitnerBox: 2),
-        buildCard(
+            leitnerBox: 2,
+          ),
+          buildCard(
             id: 'h2',
             theme: FlashCardTheme.histoire,
             answer: 'George Sand',
             triggers: const ['Aurore Dupin'],
-            leitnerBox: 3),
-      ]);
+            leitnerBox: 3,
+          ),
+        ],
+      );
       return makeInitializedProvider();
     }
 
@@ -282,11 +317,13 @@ void main() {
 
   group('CardProvider - getCardCountForThemes', () {
     Future<dynamic> seededProvider() {
-      seedPrefs(cards: [
-        buildCard(id: 'h1', theme: FlashCardTheme.histoire),
-        buildCard(id: 'h2', theme: FlashCardTheme.histoire),
-        buildCard(id: 'g1', theme: FlashCardTheme.geographie),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'h1', theme: FlashCardTheme.histoire),
+          buildCard(id: 'h2', theme: FlashCardTheme.histoire),
+          buildCard(id: 'g1', theme: FlashCardTheme.geographie),
+        ],
+      );
       return makeInitializedProvider();
     }
 
@@ -307,53 +344,65 @@ void main() {
     });
   });
 
-  group('CardProvider - getCardsForGame (shuffle: on teste taille + appartenance)',
-      () {
-    test('liste vide de thèmes => min(count, total) cartes du pool', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a'),
-        buildCard(id: 'b'),
-        buildCard(id: 'c'),
-      ]);
-      final provider = await makeInitializedProvider();
+  group(
+    'CardProvider - getCardsForGame (shuffle: on teste taille + appartenance)',
+    () {
+      test(
+        'liste vide de thèmes => min(count, total) cartes du pool',
+        () async {
+          seedPrefs(
+            cards: [
+              buildCard(id: 'a'),
+              buildCard(id: 'b'),
+              buildCard(id: 'c'),
+            ],
+          );
+          final provider = await makeInitializedProvider();
 
-      final two = provider.getCardsForGame([], 2);
-      expect(two.length, 2);
-      // count > total => borné au total
-      final tooMany = provider.getCardsForGame([], 99);
-      expect(tooMany.length, 3);
-      // Toutes proviennent du pool connu.
-      final poolIds = {'a', 'b', 'c'};
-      expect(tooMany.every((c) => poolIds.contains(c.id)), isTrue);
-    });
+          final two = provider.getCardsForGame([], 2);
+          expect(two.length, 2);
+          // count > total => borné au total
+          final tooMany = provider.getCardsForGame([], 99);
+          expect(tooMany.length, 3);
+          // Toutes proviennent du pool connu.
+          final poolIds = {'a', 'b', 'c'};
+          expect(tooMany.every((c) => poolIds.contains(c.id)), isTrue);
+        },
+      );
 
-    test('thème filtré => uniquement les cartes de ce thème', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'h1', theme: FlashCardTheme.histoire),
-        buildCard(id: 'h2', theme: FlashCardTheme.histoire),
-        buildCard(id: 'g1', theme: FlashCardTheme.geographie),
-      ]);
-      final provider = await makeInitializedProvider();
+      test('thème filtré => uniquement les cartes de ce thème', () async {
+        seedPrefs(
+          cards: [
+            buildCard(id: 'h1', theme: FlashCardTheme.histoire),
+            buildCard(id: 'h2', theme: FlashCardTheme.histoire),
+            buildCard(id: 'g1', theme: FlashCardTheme.geographie),
+          ],
+        );
+        final provider = await makeInitializedProvider();
 
-      final result = provider.getCardsForGame(['Histoire'], 10);
-      expect(result.length, 2);
-      expect(result.every((c) => c.theme == FlashCardTheme.histoire), isTrue);
-      expect(result.map((c) => c.id), containsAll(<String>{'h1', 'h2'}));
-    });
-  });
+        final result = provider.getCardsForGame(['Histoire'], 10);
+        expect(result.length, 2);
+        expect(result.every((c) => c.theme == FlashCardTheme.histoire), isTrue);
+        expect(result.map((c) => c.id), containsAll(<String>{'h1', 'h2'}));
+      });
+    },
+  );
 
   group('CardProvider - getDailyCards', () {
     test('ne garde que les cartes dues et exclut les maîtrisées', () async {
       // boxCount par défaut = 6 ; une carte en boîte 7 est "maîtrisée".
-      seedPrefs(cards: [
-        buildCard(id: 'due1', nextReviewAt: daysFromNowMillis(-1)),
-        buildCard(id: 'due2', nextReviewAt: daysFromNowMillis(-10)),
-        buildCard(id: 'pasdue', nextReviewAt: daysFromNowMillis(5)),
-        buildCard(
+      seedPrefs(
+        cards: [
+          buildCard(id: 'due1', nextReviewAt: daysFromNowMillis(-1)),
+          buildCard(id: 'due2', nextReviewAt: daysFromNowMillis(-10)),
+          buildCard(id: 'pasdue', nextReviewAt: daysFromNowMillis(5)),
+          buildCard(
             id: 'maitrisee',
             leitnerBox: 7,
-            nextReviewAt: daysFromNowMillis(-1)),
-      ]);
+            nextReviewAt: daysFromNowMillis(-1),
+          ),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       final daily = provider.getDailyCards();
@@ -371,19 +420,22 @@ void main() {
     List<CardEvent> reviews(FlashCard c) =>
         c.history.where((e) => !e.type.isOrigin).toList();
 
-    test('leitnerCorrect ajoute un événement correct (+1) avec from/to', () async {
-      seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 2)]);
-      final provider = await makeInitializedProvider();
+    test(
+      'leitnerCorrect ajoute un événement correct (+1) avec from/to',
+      () async {
+        seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 2)]);
+        final provider = await makeInitializedProvider();
 
-      await provider.leitnerCorrect(provider.cards.single);
+        await provider.leitnerCorrect(provider.cards.single);
 
-      final history = reviews(provider.cards.single);
-      expect(history.length, 1);
-      expect(history.single.type, CardEventType.correct);
-      expect(history.single.fromBox, 2);
-      expect(history.single.toBox, 3);
-      expect(history.single.at, greaterThan(0));
-    });
+        final history = reviews(provider.cards.single);
+        expect(history.length, 1);
+        expect(history.single.type, CardEventType.correct);
+        expect(history.single.fromBox, 2);
+        expect(history.single.toBox, 3);
+        expect(history.single.at, greaterThan(0));
+      },
+    );
 
     test('leitnerCorrect easy ajoute correctFast (+2)', () async {
       seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 2)]);
@@ -397,134 +449,148 @@ void main() {
       expect(e.toBox, 4);
     });
 
-    test('leitnerIncorrect ajoute wrong ; skipped: true ajoute skipped', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a', leitnerBox: 4),
-        buildCard(id: 'b', answer: 'Autre', leitnerBox: 4),
-      ]);
-      final provider = await makeInitializedProvider();
+    test(
+      'leitnerIncorrect ajoute wrong ; skipped: true ajoute skipped',
+      () async {
+        seedPrefs(
+          cards: [
+            buildCard(id: 'a', leitnerBox: 4),
+            buildCard(id: 'b', answer: 'Autre', leitnerBox: 4),
+          ],
+        );
+        final provider = await makeInitializedProvider();
 
-      await provider.leitnerIncorrect(
-          provider.cards.firstWhere((c) => c.id == 'a'));
-      await provider.leitnerIncorrect(
+        await provider.leitnerIncorrect(
+          provider.cards.firstWhere((c) => c.id == 'a'),
+        );
+        await provider.leitnerIncorrect(
           provider.cards.firstWhere((c) => c.id == 'b'),
-          skipped: true);
+          skipped: true,
+        );
 
-      expect(reviews(provider.cards.firstWhere((c) => c.id == 'a')).single.type,
-          CardEventType.wrong);
-      expect(reviews(provider.cards.firstWhere((c) => c.id == 'b')).single.type,
-          CardEventType.skipped);
-    });
+        expect(
+          reviews(provider.cards.firstWhere((c) => c.id == 'a')).single.type,
+          CardEventType.wrong,
+        );
+        expect(
+          reviews(provider.cards.firstWhere((c) => c.id == 'b')).single.type,
+          CardEventType.skipped,
+        );
+      },
+    );
 
-    test('les révisions répétées restent en attente après redémarrage', () async {
-      seedPrefs(cards: [
-        buildCard(
-          id: 'a',
-          answer: 'Réponse',
-          triggers: const ['Indice A', 'Indice B'],
-          leitnerBox: 2,
-          nextReviewAt: 1000,
-        ),
-      ]);
-      final provider = await makeInitializedProvider();
+    test(
+      'les révisions répétées restent en attente après redémarrage',
+      () async {
+        seedPrefs(
+          cards: [
+            buildCard(
+              id: 'a',
+              answer: 'Réponse',
+              triggers: const ['Indice A', 'Indice B'],
+              leitnerBox: 2,
+              nextReviewAt: 1000,
+            ),
+          ],
+        );
+        final provider = await makeInitializedProvider();
 
-      await provider.leitnerCorrect(
-        provider.cards.single,
-        reviewedTriggers: const ['Indice B'],
-      );
-      await provider.leitnerIncorrect(
-        provider.cards.single,
-        reviewedTriggers: const ['Indice B', 'Indice A'],
-      );
+        await provider.leitnerCorrect(
+          provider.cards.single,
+          reviewedTriggers: const ['Indice B'],
+        );
+        await provider.leitnerIncorrect(
+          provider.cards.single,
+          reviewedTriggers: const ['Indice B', 'Indice A'],
+        );
 
-      final card = provider.cards.single;
-      final pending = reviews(card);
-      expect(pending, hasLength(2));
-      expect(pending.map((event) => event.eventId).toSet(), hasLength(2));
-      expect(pending.first.cardId, 'a');
-      expect(pending.first.reviewedTriggers, ['Indice B']);
-      expect(pending.first.expectedAnswer, 'Réponse');
-      expect(pending.first.previousNextReviewAt, 1000);
-      expect(pending.last.reviewedTriggers, ['Indice B', 'Indice A']);
-      expect(provider.pendingReviewCount, 2);
+        final card = provider.cards.single;
+        final pending = reviews(card);
+        expect(pending, hasLength(2));
+        expect(pending.map((event) => event.eventId).toSet(), hasLength(2));
+        expect(pending.first.cardId, 'a');
+        expect(pending.first.reviewedTriggers, ['Indice B']);
+        expect(pending.first.expectedAnswer, 'Réponse');
+        expect(pending.first.previousNextReviewAt, 1000);
+        expect(pending.last.reviewedTriggers, ['Indice B', 'Indice A']);
+        expect(provider.pendingReviewCount, 2);
 
-      final restarted = await makeInitializedProvider();
-      expect(restarted.pendingReviewCount, 2);
-      expect(reviews(restarted.cards.single), hasLength(2));
-    });
+        final restarted = await makeInitializedProvider();
+        expect(restarted.pendingReviewCount, 2);
+        expect(reviews(restarted.cards.single), hasLength(2));
+      },
+    );
 
-    test('une révision locale redevient due après son échéance et redémarrage',
-        () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a', nextReviewAt: 1000),
-      ]);
-      final provider = await makeInitializedProvider();
-      await provider.leitnerCorrect(provider.cards.single);
-      await provider.saveCard(
-        provider.cards.single.copyWith(
-          nextReviewAt: daysFromNowMillis(-1),
-        ),
-      );
+    test(
+      'une révision locale redevient due après son échéance et redémarrage',
+      () async {
+        seedPrefs(cards: [buildCard(id: 'a', nextReviewAt: 1000)]);
+        final provider = await makeInitializedProvider();
+        await provider.leitnerCorrect(provider.cards.single);
+        await provider.saveCard(
+          provider.cards.single.copyWith(nextReviewAt: daysFromNowMillis(-1)),
+        );
 
-      final restarted = await makeInitializedProvider();
+        final restarted = await makeInitializedProvider();
 
-      expect(restarted.getDailyCards().map((card) => card.id), ['a']);
-      expect(restarted.pendingReviewCount, 1);
-    });
+        expect(restarted.getDailyCards().map((card) => card.id), ['a']);
+        expect(restarted.pendingReviewCount, 1);
+      },
+    );
 
-    test('les révisions partent uniquement après confirmation explicite',
-        () async {
-      var uploadCalls = 0;
-      var succeed = false;
-      List<FlashCard> uploaded = const [];
-      seedPrefs(cards: [buildCard(id: 'a')]);
-      final provider = await makeInitializedProvider(
-        upsertPendingReviews: (cards) async {
-          uploadCalls++;
-          uploaded = cards;
-          return succeed;
-        },
-      );
-      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+    test(
+      'les révisions partent uniquement après confirmation explicite',
+      () async {
+        var uploadCalls = 0;
+        var succeed = false;
+        List<FlashCard> uploaded = const [];
+        seedPrefs(cards: [buildCard(id: 'a')]);
+        final provider = await makeInitializedProvider(
+          upsertPendingReviews: (cards) async {
+            uploadCalls++;
+            uploaded = cards;
+            return succeed;
+          },
+        );
+        await provider.updateSyncCredentials(SyncCredentials(enabled: true));
 
-      await provider.leitnerCorrect(
-        provider.cards.single,
-        reviewedTriggers: const ['Indice 1'],
-      );
+        await provider.leitnerCorrect(
+          provider.cards.single,
+          reviewedTriggers: const ['Indice 1'],
+        );
 
-      expect(uploadCalls, 0);
-      expect(provider.pendingReviewCount, 1);
+        expect(uploadCalls, 0);
+        expect(provider.pendingReviewCount, 1);
 
-      expect(await provider.syncPendingReviews(), isFalse);
-      expect(uploadCalls, 1);
-      expect(provider.pendingReviewCount, 1);
-      expect(provider.syncError, isTrue);
-      expect(
-        StorageService.loadCards()
-            .single
-            .history
-            .singleWhere((event) => event.pendingManualSync)
-            .eventId,
-        isNotNull,
-      );
+        expect(await provider.syncPendingReviews(), isFalse);
+        expect(uploadCalls, 1);
+        expect(provider.pendingReviewCount, 1);
+        expect(provider.syncError, isTrue);
+        expect(
+          StorageService.loadCards().single.history
+              .singleWhere((event) => event.pendingManualSync)
+              .eventId,
+          isNotNull,
+        );
 
-      succeed = true;
-      expect(await provider.syncPendingReviews(), isTrue);
-      expect(uploadCalls, 2);
-      expect(provider.pendingReviewCount, 0);
-      expect(
-        uploaded.single.history
-            .singleWhere((event) => !event.type.isOrigin)
-            .pendingManualSync,
-        isFalse,
-      );
-      expect(
-        provider.cards.single.history
-            .singleWhere((event) => !event.type.isOrigin)
-            .pendingManualSync,
-        isFalse,
-      );
-    });
+        succeed = true;
+        expect(await provider.syncPendingReviews(), isTrue);
+        expect(uploadCalls, 2);
+        expect(provider.pendingReviewCount, 0);
+        expect(
+          uploaded.single.history
+              .singleWhere((event) => !event.type.isOrigin)
+              .pendingManualSync,
+          isFalse,
+        );
+        expect(
+          provider.cards.single.history
+              .singleWhere((event) => !event.type.isOrigin)
+              .pendingManualSync,
+          isFalse,
+        );
+      },
+    );
 
     test('addCard ajoute un événement created', () async {
       seedPrefs(cards: [buildCard(id: 'seed')]);
@@ -541,27 +607,33 @@ void main() {
       expect(card.history.single.at, card.createdAt);
     });
 
-    test('snapshot périmé : les événements de la même session survivent',
-        () async {
-      // Simule le daily game : la carte échoue puis est rejouée depuis un
-      // SNAPSHOT pris avant l'échec (ré-insertion dans la queue).
-      seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 3)]);
-      final provider = await makeInitializedProvider();
+    test(
+      'snapshot périmé : les événements de la même session survivent',
+      () async {
+        // Simule le daily game : la carte échoue puis est rejouée depuis un
+        // SNAPSHOT pris avant l'échec (ré-insertion dans la queue).
+        seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 3)]);
+        final provider = await makeInitializedProvider();
 
-      final staleSnapshot = provider.cards.single; // box 3, history vide
-      await provider.leitnerIncorrect(staleSnapshot); // box 3 -> 2, event wrong
+        final staleSnapshot = provider.cards.single; // box 3, history vide
+        await provider.leitnerIncorrect(
+          staleSnapshot,
+        ); // box 3 -> 2, event wrong
 
-      // Rejouée depuis le snapshot périmé (box 3, sans l'événement wrong).
-      await provider.leitnerCorrect(staleSnapshot); // doit repartir du LIVE
+        // Rejouée depuis le snapshot périmé (box 3, sans l'événement wrong).
+        await provider.leitnerCorrect(staleSnapshot); // doit repartir du LIVE
 
-      final card = provider.cards.single;
-      // Les DEUX événements sont là (le wrong n'a pas été écrasé)...
-      expect(reviews(card).map((e) => e.type).toList(),
-          [CardEventType.wrong, CardEventType.correct]);
-      // ...et la boîte repart de l'état à jour : 3 -> 2 (wrong), puis 2 -> 3.
-      expect(card.history.last.fromBox, 2);
-      expect(card.leitnerBox, 3);
-    });
+        final card = provider.cards.single;
+        // Les DEUX événements sont là (le wrong n'a pas été écrasé)...
+        expect(reviews(card).map((e) => e.type).toList(), [
+          CardEventType.wrong,
+          CardEventType.correct,
+        ]);
+        // ...et la boîte repart de l'état à jour : 3 -> 2 (wrong), puis 2 -> 3.
+        expect(card.history.last.fromBox, 2);
+        expect(card.leitnerBox, 3);
+      },
+    );
   });
 
   group('CardProvider - sync des réglages (#42)', () {
@@ -569,13 +641,17 @@ void main() {
       seedPrefs(cards: [buildCard(id: 'a')]);
       final provider = await makeInitializedProvider();
 
-      await provider.applyRemoteSettings(SyncedSettings(
-        leitner: LeitnerSettings(
-            intervals: const [2, 4, 8, 16, 32, 64], goldenSeconds: 9),
-        leitnerUpdatedAt: 1000,
-        ltds: LtdsSettings(token: 'jeton-distant'),
-        ltdsUpdatedAt: 2000,
-      ));
+      await provider.applyRemoteSettings(
+        SyncedSettings(
+          leitner: LeitnerSettings(
+            intervals: const [2, 4, 8, 16, 32, 64],
+            goldenSeconds: 9,
+          ),
+          leitnerUpdatedAt: 1000,
+          ltds: LtdsSettings(token: 'jeton-distant'),
+          ltdsUpdatedAt: 2000,
+        ),
+      );
 
       expect(provider.leitnerSettings.goldenSeconds, 9);
       expect(provider.leitnerSettings.intervals, [2, 4, 8, 16, 32, 64]);
@@ -586,73 +662,267 @@ void main() {
       expect(reloaded.ltdsSettings.token, 'jeton-distant');
     });
 
-    test('un pull Leitner qui réduit boxCount REMAPPE les cartes (#23)',
-        () async {
-      seedPrefs(cards: [
-        buildCard(id: 'haut', leitnerBox: 6),
-        buildCard(id: 'maitre', answer: 'M', leitnerBox: 7), // maîtrisée
-      ]);
-      final provider = await makeInitializedProvider();
+    test(
+      'un pull Leitner qui réduit boxCount REMAPPE les cartes (#23)',
+      () async {
+        seedPrefs(
+          cards: [
+            buildCard(id: 'haut', leitnerBox: 6),
+            buildCard(id: 'maitre', answer: 'M', leitnerBox: 7), // maîtrisée
+          ],
+        );
+        final provider = await makeInitializedProvider();
 
-      await provider.applyRemoteSettings(SyncedSettings(
-        leitner: LeitnerSettings(intervals: const [1, 3, 7, 14, 30]), // 5 boîtes
-        leitnerUpdatedAt: 1000,
-        ltds: LtdsSettings(),
-        ltdsUpdatedAt: 0,
-      ));
+        await provider.applyRemoteSettings(
+          SyncedSettings(
+            leitner: LeitnerSettings(
+              intervals: const [1, 3, 7, 14, 30],
+            ), // 5 boîtes
+            leitnerUpdatedAt: 1000,
+            ltds: LtdsSettings(),
+            ltdsUpdatedAt: 0,
+          ),
+        );
 
-      // Boîte 6 n'existe plus -> dernière boîte ; maîtrisée le reste (6 = 5+1).
-      expect(provider.cards.firstWhere((c) => c.id == 'haut').leitnerBox, 5);
-      expect(provider.cards.firstWhere((c) => c.id == 'maitre').leitnerBox, 6);
-      // Et le déplacement est tracé.
-      expect(
-          provider.cards
-              .firstWhere((c) => c.id == 'haut')
-              .history
-              .last
-              .type,
-          CardEventType.boxesResized);
-    });
+        // Boîte 6 n'existe plus -> dernière boîte ; maîtrisée le reste (6 = 5+1).
+        expect(provider.cards.firstWhere((c) => c.id == 'haut').leitnerBox, 5);
+        expect(
+          provider.cards.firstWhere((c) => c.id == 'maitre').leitnerBox,
+          6,
+        );
+        // Et le déplacement est tracé.
+        expect(
+          provider.cards.firstWhere((c) => c.id == 'haut').history.last.type,
+          CardEventType.boxesResized,
+        );
+      },
+    );
 
     test('applyRemoteSettings : un distant PLUS VIEUX est ignoré', () async {
       seedPrefs(cards: [buildCard(id: 'a')]);
       final provider = await makeInitializedProvider();
 
       // Le local prend de vraies modifications (horloges > 0)...
-      await provider
-          .updateLeitnerSettings(LeitnerSettings(goldenSeconds: 12));
+      await provider.updateLeitnerSettings(LeitnerSettings(goldenSeconds: 12));
       await provider.updateLtdsSettings(LtdsSettings(token: 'récent'));
       // ...un distant daté d'avant ne doit rien écraser.
-      await provider.applyRemoteSettings(SyncedSettings(
-        leitner: LeitnerSettings(goldenSeconds: 3),
-        leitnerUpdatedAt: 1, // très vieux
-        ltds: LtdsSettings(token: 'vieux'),
-        ltdsUpdatedAt: 1,
-      ));
+      await provider.applyRemoteSettings(
+        SyncedSettings(
+          leitner: LeitnerSettings(goldenSeconds: 3),
+          leitnerUpdatedAt: 1, // très vieux
+          ltds: LtdsSettings(token: 'vieux'),
+          ltdsUpdatedAt: 1,
+        ),
+      );
 
       expect(provider.leitnerSettings.goldenSeconds, 12);
       expect(provider.ltdsSettings.token, 'récent');
     });
 
-    test('ré-enregistrer des réglages IDENTIQUES n\'avance pas l\'horloge',
-        () async {
-      seedPrefs(cards: [buildCard(id: 'a')]);
-      final provider = await makeInitializedProvider();
+    test(
+      'ré-enregistrer des réglages IDENTIQUES n\'avance pas l\'horloge',
+      () async {
+        seedPrefs(cards: [buildCard(id: 'a')]);
+        final provider = await makeInitializedProvider();
 
-      // Sauvegarde à l'identique (le modal re-sauve tout à chaque Enregistrer).
-      await provider.updateLeitnerSettings(LeitnerSettings());
-      await provider.updateLtdsSettings(LtdsSettings());
+        // Sauvegarde à l'identique (le modal re-sauve tout à chaque Enregistrer).
+        await provider.updateLeitnerSettings(LeitnerSettings());
+        await provider.updateLtdsSettings(LtdsSettings());
 
-      // Horloges toujours à 0 => un distant à 1 ms gagnerait encore.
-      await provider.applyRemoteSettings(SyncedSettings(
-        leitner: LeitnerSettings(goldenSeconds: 7),
-        leitnerUpdatedAt: 1,
-        ltds: LtdsSettings(token: 't'),
-        ltdsUpdatedAt: 1,
-      ));
-      expect(provider.leitnerSettings.goldenSeconds, 7);
-      expect(provider.ltdsSettings.token, 't');
+        // Horloges toujours à 0 => un distant à 1 ms gagnerait encore.
+        await provider.applyRemoteSettings(
+          SyncedSettings(
+            leitner: LeitnerSettings(goldenSeconds: 7),
+            leitnerUpdatedAt: 1,
+            ltds: LtdsSettings(token: 't'),
+            ltdsUpdatedAt: 1,
+          ),
+        );
+        expect(provider.leitnerSettings.goldenSeconds, 7);
+        expect(provider.ltdsSettings.token, 't');
+      },
+    );
+  });
+
+  group('CardProvider - sync incrémentale (#53)', () {
+    const projectUrl = 'https://sync.example.supabase.co';
+    final credentials = SyncCredentials(
+      url: projectUrl,
+      key: 'test-anon-key',
+      enabled: true,
+    );
+
+    CardEvent origin(int at) =>
+        CardEvent(type: CardEventType.created, fromBox: 1, toBox: 1, at: at);
+
+    test(
+      'première sync complète puis seuls les changements sont fusionnés',
+      () async {
+        final firstA = buildCard(
+          id: 'a',
+          answer: 'Alpha',
+          createdAt: 100,
+          updatedAt: 100,
+          history: [origin(100)],
+        );
+        final firstB = buildCard(
+          id: 'b',
+          answer: 'Beta',
+          createdAt: 200,
+          updatedAt: 200,
+          history: [origin(200)],
+        );
+        final changedB = firstB.copyWith(
+          leitnerBox: 3,
+          updatedAt: DateTime.now()
+              .add(const Duration(seconds: 1))
+              .millisecondsSinceEpoch,
+        );
+        final syncClient = FakeCardSyncClient()
+          ..onFetchRemoteCards = (cursor) =>
+              cursor == null ? [firstA, firstB] : [changedB];
+        seedPrefs(cards: [firstA, firstB]);
+        final provider = await makeInitializedProvider(syncClient: syncClient);
+
+        await provider.updateSyncCredentials(credentials);
+        final firstCursor = StorageService.loadCardsSyncCursor(projectUrl);
+        expect(firstCursor, isNotNull);
+        syncClient.remoteSettings = SyncedSettings(
+          leitner: LeitnerSettings(goldenSeconds: 9),
+          leitnerUpdatedAt: DateTime.now()
+              .add(const Duration(seconds: 1))
+              .millisecondsSinceEpoch,
+          ltds: LtdsSettings(),
+        );
+
+        await provider.performSync();
+
+        expect(syncClient.fetchCursors, [null, firstCursor]);
+        expect(syncClient.upsertedCards, isEmpty);
+        expect(syncClient.settingsFetchCalls, 2);
+        expect(
+          provider.cards.firstWhere((card) => card.id == 'b').leitnerBox,
+          3,
+        );
+        expect(provider.leitnerSettings.goldenSeconds, 9);
+        expect(StorageService.loadCardsSyncCursor(projectUrl), isNotNull);
+      },
+    );
+
+    test('un échec d’écriture ne valide pas le curseur', () async {
+      final local = buildCard(
+        id: 'local',
+        answer: 'Locale',
+        createdAt: 100,
+        updatedAt: 100,
+        history: [origin(100)],
+      );
+      final syncClient = FakeCardSyncClient()..upsertCardsSucceeds = false;
+      seedPrefs(cards: [local]);
+      final provider = await makeInitializedProvider(syncClient: syncClient);
+
+      await provider.updateSyncCredentials(credentials);
+
+      expect(syncClient.fetchCursors, [null]);
+      expect(StorageService.loadCardsSyncCursor(projectUrl), isNull);
+      expect(provider.syncError, isTrue);
+
+      syncClient.upsertCardsSucceeds = true;
+      await provider.performSync();
+
+      expect(syncClient.fetchCursors, [null, null]);
+      expect(StorageService.loadCardsSyncCursor(projectUrl), isNotNull);
+      expect(provider.syncError, isFalse);
     });
+
+    test(
+      'une écriture locale échouée est retentée sans delta distant',
+      () async {
+        final local = buildCard(
+          id: 'a',
+          answer: 'Avant',
+          createdAt: 100,
+          updatedAt: 100,
+          history: [origin(100)],
+        );
+        final syncClient = FakeCardSyncClient()
+          ..onFetchRemoteCards = (cursor) => cursor == null ? [local] : [];
+        seedPrefs(cards: [local]);
+        final provider = await makeInitializedProvider(syncClient: syncClient);
+        await provider.updateSyncCredentials(credentials);
+
+        syncClient.upsertCardsSucceeds = false;
+        await provider.saveCard(local.copyWith(answer: 'Après'));
+        expect(provider.syncError, isTrue);
+
+        syncClient.upsertCardsSucceeds = true;
+        await provider.performSync();
+
+        expect(syncClient.fetchCursors, hasLength(2));
+        expect(syncClient.upsertedCards.last.map((card) => card.id), ['a']);
+        expect(provider.syncError, isFalse);
+      },
+    );
+
+    test('un échec de lecture des réglages ne valide pas le curseur', () async {
+      final local = buildCard(
+        id: 'local',
+        answer: 'Locale',
+        createdAt: 100,
+        updatedAt: 100,
+        history: [origin(100)],
+      );
+      final syncClient = FakeCardSyncClient()..fetchSettingsSucceeds = false;
+      seedPrefs(cards: [local]);
+      final provider = await makeInitializedProvider(syncClient: syncClient);
+
+      await provider.updateSyncCredentials(credentials);
+
+      expect(StorageService.loadCardsSyncCursor(projectUrl), isNull);
+      expect(provider.syncError, isTrue);
+
+      syncClient.fetchSettingsSucceeds = true;
+      await provider.performSync();
+
+      expect(syncClient.fetchCursors, [null, null]);
+      expect(StorageService.loadCardsSyncCursor(projectUrl), isNotNull);
+      expect(provider.syncError, isFalse);
+    });
+
+    test(
+      'un tombstone distant reçu incrémentalement ne ressuscite pas la carte',
+      () async {
+        final local = buildCard(
+          id: 'a',
+          answer: 'Alpha',
+          createdAt: 100,
+          updatedAt: 100,
+          history: [origin(100)],
+        );
+        final deletedRemote = local.copyWith(
+          deletedAt: DateTime.now().millisecondsSinceEpoch,
+          updatedAt: DateTime.now()
+              .add(const Duration(seconds: 1))
+              .millisecondsSinceEpoch,
+        );
+        final syncClient = FakeCardSyncClient()
+          ..onFetchRemoteCards = (cursor) =>
+              cursor == null ? [local] : [deletedRemote];
+        seedPrefs(cards: [local]);
+        final provider = await makeInitializedProvider(syncClient: syncClient);
+        await provider.updateSyncCredentials(credentials);
+
+        await provider.performSync();
+
+        expect(provider.cards, isEmpty);
+        expect(
+          StorageService.loadCards()
+              .singleWhere((card) => card.id == 'a')
+              .deletedAt,
+          isNotNull,
+        );
+      },
+    );
   });
 
   group('CardProvider - boîtes dynamiques (#23)', () {
@@ -681,8 +951,10 @@ void main() {
 
       // Maîtrisé = boxCount + 1 = 6 : elle ne redescend pas en révision.
       expect(provider.cards.single.leitnerBox, 6);
-      expect(provider.cards.single.leitnerBox,
-          greaterThan(provider.leitnerSettings.boxCount));
+      expect(
+        provider.cards.single.leitnerBox,
+        greaterThan(provider.leitnerSettings.boxCount),
+      );
     });
 
     test('une carte maîtrisée le reste après ajout de boîtes', () async {
@@ -693,15 +965,19 @@ void main() {
 
       // Sans remap, la boîte 7 serait devenue une boîte ordinaire.
       expect(provider.cards.single.leitnerBox, 9); // 8 boîtes + 1
-      expect(provider.cards.single.leitnerBox,
-          greaterThan(provider.leitnerSettings.boxCount));
+      expect(
+        provider.cards.single.leitnerBox,
+        greaterThan(provider.leitnerSettings.boxCount),
+      );
     });
 
     test('les cartes dans des boîtes encore valides ne bougent pas', () async {
-      seedPrefs(cards: [
-        buildCard(id: 'a', leitnerBox: 1),
-        buildCard(id: 'b', answer: 'B', leitnerBox: 3),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'a', leitnerBox: 1),
+          buildCard(id: 'b', answer: 'B', leitnerBox: 3),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       await provider.updateLeitnerSettings(fiveBoxes());
@@ -730,8 +1006,10 @@ void main() {
 
       // Boîte 5 => intervalle 30 jours dans fiveBoxes().
       final expected = daysFromNowMillis(30);
-      expect((provider.cards.single.nextReviewAt - expected).abs(),
-          lessThan(const Duration(minutes: 1).inMilliseconds));
+      expect(
+        (provider.cards.single.nextReviewAt - expected).abs(),
+        lessThan(const Duration(minutes: 1).inMilliseconds),
+      );
     });
 
     test('changer seulement les intervalles ne déplace aucune carte', () async {
@@ -741,7 +1019,8 @@ void main() {
 
       // Même nombre de boîtes, durées différentes.
       await provider.updateLeitnerSettings(
-          LeitnerSettings(intervals: const [2, 4, 8, 16, 32, 64]));
+        LeitnerSettings(intervals: const [2, 4, 8, 16, 32, 64]),
+      );
 
       expect(provider.cards.single.leitnerBox, 6);
       expect(provider.cards.single.history.length, before); // aucun événement
@@ -755,19 +1034,20 @@ void main() {
       required String answer,
       int createdAt = 5000,
       List<CardEvent> history = const [],
-    }) =>
-        FlashCard(
-          id: id,
-          theme: FlashCardTheme.cultureG,
-          answer: answer,
-          triggers: const ['indice'],
-          createdAt: createdAt,
-          acceptedAnswers: const ['variante'],
-          history: history,
-        );
+    }) => FlashCard(
+      id: id,
+      theme: FlashCardTheme.cultureG,
+      answer: answer,
+      triggers: const ['indice'],
+      createdAt: createdAt,
+      acceptedAnswers: const ['variante'],
+      history: history,
+    );
 
     test('carte avec variantes => imported daté du createdAt réel', () async {
-      seedPrefs(cards: [importedCard(id: 'a', answer: 'Alpha', createdAt: 4242)]);
+      seedPrefs(
+        cards: [importedCard(id: 'a', answer: 'Alpha', createdAt: 4242)],
+      );
       final provider = await makeInitializedProvider();
 
       final e = provider.cards.single.history.single;
@@ -777,7 +1057,9 @@ void main() {
 
     test('carte sans variantes => added (neutre, jamais faux)', () async {
       // Cas réel : cartes importées AVANT l'arrivée des réponses acceptées.
-      seedPrefs(cards: [buildCard(id: 'b', answer: 'Beta', createdAt: 777)]);
+      seedPrefs(
+        cards: [buildCard(id: 'b', answer: 'Beta', createdAt: 777)],
+      );
       final provider = await makeInitializedProvider();
 
       final e = provider.cards.single.history.single;
@@ -787,9 +1069,11 @@ void main() {
 
     test('carte déjà historisée : inchangée', () async {
       final existing = buildEvent(type: CardEventType.correct, at: 9000);
-      seedPrefs(cards: [
-        buildCard(id: 'c', answer: 'Gamma', history: [existing]),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'c', answer: 'Gamma', history: [existing]),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       // Aucun événement d'origine n'est inséré a posteriori.
@@ -797,32 +1081,48 @@ void main() {
       expect(provider.cards.single.history.single.type, CardEventType.correct);
     });
 
-    test('promotion added -> imported quand les variantes arrivent après coup',
-        () async {
-      // La carte a été backfillée en `added`, puis un ré-import lui a apporté
-      // ses réponses acceptées : l'origine doit être corrigée, date conservée.
-      seedPrefs(cards: [
-        importedCard(
-          id: 'd',
-          answer: 'Delta',
-          createdAt: 1234,
-          history: [
-            buildEvent(type: CardEventType.added, fromBox: 1, toBox: 1, at: 1234),
-            buildEvent(type: CardEventType.correct, fromBox: 1, toBox: 2, at: 8000),
+    test(
+      'promotion added -> imported quand les variantes arrivent après coup',
+      () async {
+        // La carte a été backfillée en `added`, puis un ré-import lui a apporté
+        // ses réponses acceptées : l'origine doit être corrigée, date conservée.
+        seedPrefs(
+          cards: [
+            importedCard(
+              id: 'd',
+              answer: 'Delta',
+              createdAt: 1234,
+              history: [
+                buildEvent(
+                  type: CardEventType.added,
+                  fromBox: 1,
+                  toBox: 1,
+                  at: 1234,
+                ),
+                buildEvent(
+                  type: CardEventType.correct,
+                  fromBox: 1,
+                  toBox: 2,
+                  at: 8000,
+                ),
+              ],
+            ),
           ],
-        ),
-      ]);
-      final provider = await makeInitializedProvider();
+        );
+        final provider = await makeInitializedProvider();
 
-      final h = provider.cards.single.history;
-      expect(h.first.type, CardEventType.imported); // promu
-      expect(h.first.at, 1234); // date d'origine conservée
-      expect(h.length, 2); // le vrai historique n'est pas touché
-      expect(h.last.type, CardEventType.correct);
-    });
+        final h = provider.cards.single.history;
+        expect(h.first.type, CardEventType.imported); // promu
+        expect(h.first.at, 1234); // date d'origine conservée
+        expect(h.length, 2); // le vrai historique n'est pas touché
+        expect(h.last.type, CardEventType.correct);
+      },
+    );
 
     test('idempotent : relancer le backfill ne change plus rien', () async {
-      seedPrefs(cards: [buildCard(id: 'e', answer: 'Epsilon', createdAt: 300)]);
+      seedPrefs(
+        cards: [buildCard(id: 'e', answer: 'Epsilon', createdAt: 300)],
+      );
       final provider = await makeInitializedProvider();
       final after = provider.cards.single.history;
 
@@ -905,46 +1205,62 @@ void main() {
       );
     });
 
-    test('leitnerCorrect normal peut atteindre la boîte maîtrisée (6 -> 7)',
-        () async {
-      seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 6)]);
-      final provider = await makeInitializedProvider();
+    test(
+      'leitnerCorrect normal peut atteindre la boîte maîtrisée (6 -> 7)',
+      () async {
+        seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 6)]);
+        final provider = await makeInitializedProvider();
 
-      await provider.leitnerCorrect(provider.cards.single); // +1
+        await provider.leitnerCorrect(provider.cards.single); // +1
 
-      final card = provider.cards.single;
-      expect(card.leitnerBox, 7); // boxCount(6) + 1 => maîtrisée
-      expect(card.nextReviewAt, greaterThan(daysFromNowMillis(365 * 9)));
-    });
+        final card = provider.cards.single;
+        expect(card.leitnerBox, 7); // boxCount(6) + 1 => maîtrisée
+        expect(card.nextReviewAt, greaterThan(daysFromNowMillis(365 * 9)));
+      },
+    );
 
-    test('leitnerIncorrect reprogramme nextReviewAt (bientôt) selon la boîte',
-        () async {
-      // box 4 -> 3 ; intervalle par défaut de la boîte 3 = 7 jours (intervals[2]).
-      seedPrefs(cards: [
-        buildCard(id: 'a', leitnerBox: 4, nextReviewAt: daysFromNowMillis(30)),
-      ]);
-      final provider = await makeInitializedProvider();
+    test(
+      'leitnerIncorrect reprogramme nextReviewAt (bientôt) selon la boîte',
+      () async {
+        // box 4 -> 3 ; intervalle par défaut de la boîte 3 = 7 jours (intervals[2]).
+        seedPrefs(
+          cards: [
+            buildCard(
+              id: 'a',
+              leitnerBox: 4,
+              nextReviewAt: daysFromNowMillis(30),
+            ),
+          ],
+        );
+        final provider = await makeInitializedProvider();
 
-      await provider.leitnerIncorrect(provider.cards.single);
+        await provider.leitnerIncorrect(provider.cards.single);
 
-      final card = provider.cards.single;
-      expect(card.leitnerBox, 3);
-      expect(
-        card.nextReviewAt,
-        closeTo(daysFromNowMillis(7), const Duration(hours: 2).inMilliseconds),
-      );
-    });
+        final card = provider.cards.single;
+        expect(card.leitnerBox, 3);
+        expect(
+          card.nextReviewAt,
+          closeTo(
+            daysFromNowMillis(7),
+            const Duration(hours: 2).inMilliseconds,
+          ),
+        );
+      },
+    );
 
-    test('leitnerIncorrect depuis une carte maîtrisée (7) revient à la dernière '
-        'boîte (6)', () async {
-      seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 7)]);
-      final provider = await makeInitializedProvider();
+    test(
+      'leitnerIncorrect depuis une carte maîtrisée (7) revient à la dernière '
+      'boîte (6)',
+      () async {
+        seedPrefs(cards: [buildCard(id: 'a', leitnerBox: 7)]);
+        final provider = await makeInitializedProvider();
 
-      await provider.leitnerIncorrect(provider.cards.single);
+        await provider.leitnerIncorrect(provider.cards.single);
 
-      // (7 - 1).clamp(1, boxCount=6) => 6.
-      expect(provider.cards.single.leitnerBox, 6);
-    });
+        // (7 - 1).clamp(1, boxCount=6) => 6.
+        expect(provider.cards.single.leitnerBox, 6);
+      },
+    );
   });
 
   // Vérifie que CHAQUE boîte suit le bon « workflow » de révision espacée :
@@ -959,7 +1275,9 @@ void main() {
       final newBox = startBox + 1;
       test('bonne réponse en boîte $startBox => boîte $newBox planifiée à '
           '${daysForBox[newBox]} jours', () async {
-        seedPrefs(cards: [buildCard(id: 'a', leitnerBox: startBox)]);
+        seedPrefs(
+          cards: [buildCard(id: 'a', leitnerBox: startBox)],
+        );
         final provider = await makeInitializedProvider();
 
         await provider.leitnerCorrect(provider.cards.single); // +1 (normal)
@@ -969,7 +1287,8 @@ void main() {
         expect(
           card.nextReviewAt,
           closeTo(daysFromNowMillis(daysForBox[newBox]!), tolMs),
-          reason: 'boîte $newBox doit être revue dans ${daysForBox[newBox]} jours',
+          reason:
+              'boîte $newBox doit être revue dans ${daysForBox[newBox]} jours',
         );
       });
     }
@@ -979,12 +1298,15 @@ void main() {
       test('mauvaise réponse en boîte $startBox => boîte $newBox planifiée à '
           '${daysForBox[newBox]} jours', () async {
         // nextReviewAt initial lointain pour bien voir qu'il est avancé.
-        seedPrefs(cards: [
-          buildCard(
+        seedPrefs(
+          cards: [
+            buildCard(
               id: 'a',
               leitnerBox: startBox,
-              nextReviewAt: daysFromNowMillis(100)),
-        ]);
+              nextReviewAt: daysFromNowMillis(100),
+            ),
+          ],
+        );
         final provider = await makeInitializedProvider();
 
         await provider.leitnerIncorrect(provider.cards.single); // -1
@@ -994,7 +1316,8 @@ void main() {
         expect(
           card.nextReviewAt,
           closeTo(daysFromNowMillis(daysForBox[newBox]!), tolMs),
-          reason: 'boîte $newBox doit être revue dans ${daysForBox[newBox]} jours',
+          reason:
+              'boîte $newBox doit être revue dans ${daysForBox[newBox]} jours',
         );
       });
     }
@@ -1003,15 +1326,19 @@ void main() {
         'leur propre période (7 j et 90 j)', () async {
       // Scénario décrit : dans un même jeu quotidien, des cartes de boîtes
       // différentes ; chacune doit être replanifiée selon SA boîte d'arrivée.
-      seedPrefs(cards: [
-        buildCard(id: 'recente', leitnerBox: 2, nextReviewAt: 1000),
-        buildCard(id: 'ancienne', leitnerBox: 5, nextReviewAt: 1000),
-      ]);
+      seedPrefs(
+        cards: [
+          buildCard(id: 'recente', leitnerBox: 2, nextReviewAt: 1000),
+          buildCard(id: 'ancienne', leitnerBox: 5, nextReviewAt: 1000),
+        ],
+      );
       final provider = await makeInitializedProvider();
 
       // Les deux sont dues aujourd'hui.
-      expect(provider.getDailyCards().map((c) => c.id).toSet(),
-          {'recente', 'ancienne'});
+      expect(provider.getDailyCards().map((c) => c.id).toSet(), {
+        'recente',
+        'ancienne',
+      });
 
       final b2 = provider.cards.firstWhere((c) => c.id == 'recente');
       final b5 = provider.cards.firstWhere((c) => c.id == 'ancienne');
@@ -1021,11 +1348,15 @@ void main() {
       final r = provider.cards.firstWhere((c) => c.id == 'recente');
       final a = provider.cards.firstWhere((c) => c.id == 'ancienne');
       expect(r.leitnerBox, 3);
-      expect(r.nextReviewAt,
-          closeTo(daysFromNowMillis(7), const Duration(hours: 2).inMilliseconds));
+      expect(
+        r.nextReviewAt,
+        closeTo(daysFromNowMillis(7), const Duration(hours: 2).inMilliseconds),
+      );
       expect(a.leitnerBox, 6);
-      expect(a.nextReviewAt,
-          closeTo(daysFromNowMillis(90), const Duration(hours: 2).inMilliseconds));
+      expect(
+        a.nextReviewAt,
+        closeTo(daysFromNowMillis(90), const Duration(hours: 2).inMilliseconds),
+      );
 
       // Elles ne sont plus dues aujourd'hui (replanifiées dans le futur).
       expect(provider.getDailyCards(), isEmpty);
@@ -1053,50 +1384,61 @@ void main() {
   });
 
   group('CardProvider - sync', () {
-    test('updateSyncCredentials(enabled:false) stocke sans toucher Supabase',
-        () async {
-      seedPrefs(cards: [buildCard()]);
-      final provider = await makeInitializedProvider();
+    test(
+      'updateSyncCredentials(enabled:false) stocke sans toucher Supabase',
+      () async {
+        seedPrefs(cards: [buildCard()]);
+        final provider = await makeInitializedProvider();
 
-      await provider.updateSyncCredentials(
-        SyncCredentials(url: 'https://x', key: 'k', enabled: false),
-      );
+        await provider.updateSyncCredentials(
+          SyncCredentials(url: 'https://x', key: 'k', enabled: false),
+        );
 
-      expect(provider.syncCredentials.enabled, isFalse);
-      expect(provider.syncCredentials.url, 'https://x');
-      expect(provider.isSyncing, isFalse);
+        expect(provider.syncCredentials.enabled, isFalse);
+        expect(provider.syncCredentials.url, 'https://x');
+        expect(provider.isSyncing, isFalse);
 
-      final raw = await readRawPref(kSyncCredsKey);
-      expect(raw, isNotNull);
-      expect(raw, contains('https://x'));
-    });
+        final raw = await readRawPref(kSyncCredsKey);
+        expect(raw, isNotNull);
+        expect(raw, contains('https://x'));
+      },
+    );
 
-    test('échec d’upsert conserve la carte locale et signale la sync', () async {
-      seedPrefs(cards: [buildCard(id: 'a', answer: 'Avant')]);
-      final provider = await makeInitializedProvider();
-      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+    test(
+      'échec d’upsert conserve la carte locale et signale la sync',
+      () async {
+        seedPrefs(
+          cards: [buildCard(id: 'a', answer: 'Avant')],
+        );
+        final provider = await makeInitializedProvider();
+        await provider.updateSyncCredentials(SyncCredentials(enabled: true));
 
-      await provider.saveCard(buildCard(id: 'a', answer: 'Après'));
+        await provider.saveCard(buildCard(id: 'a', answer: 'Après'));
 
-      expect(provider.cards.single.answer, 'Après');
-      expect(provider.syncError, isTrue);
-    });
+        expect(provider.cards.single.answer, 'Après');
+        expect(provider.syncError, isTrue);
+      },
+    );
 
-    test('échec de suppression conserve le tombstone local et signale la sync',
-        () async {
-      seedPrefs(cards: [buildCard(id: 'a')]);
-      final provider = await makeInitializedProvider();
-      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+    test(
+      'échec de suppression conserve le tombstone local et signale la sync',
+      () async {
+        seedPrefs(cards: [buildCard(id: 'a')]);
+        final provider = await makeInitializedProvider();
+        await provider.updateSyncCredentials(SyncCredentials(enabled: true));
 
-      await provider.deleteCard('a');
+        await provider.deleteCard('a');
 
-      expect(provider.cards, isEmpty);
-      expect(
-        StorageService.loadCards().singleWhere((card) => card.id == 'a').deletedAt,
-        isNotNull,
-      );
-      expect(provider.syncError, isTrue);
-    });
+        expect(provider.cards, isEmpty);
+        expect(
+          StorageService.loadCards()
+              .singleWhere((card) => card.id == 'a')
+              .deletedAt,
+          isNotNull,
+        );
+        expect(provider.syncError, isTrue);
+      },
+    );
 
     test('échec de sync des réglages conserve les réglages locaux', () async {
       seedPrefs(cards: [buildCard()]);

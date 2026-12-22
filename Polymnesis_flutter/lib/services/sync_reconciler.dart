@@ -100,9 +100,17 @@ SyncResult reconcileCards({
       .where((card) => card.deletedAt != null || !deletedIds.contains(card.id))
       .toList();
 
-  // 3. Les tombstones restent distincts des cartes actives de même réponse.
+  // 3. Réconcilier d'abord les versions d'une même carte. Une réponse modifiée
+  //    ne doit pas faire apparaître l'ancienne copie comme une seconde carte.
+  final byId = <String, List<FlashCard>>{};
+  for (final card in pool) {
+    (byId[card.id] ??= []).add(card);
+  }
+  final uniqueCards = [for (final group in byId.values) _mergeGroup(group)];
+
+  // 4. Les tombstones restent distincts des cartes actives de même réponse.
   final groups = <String, List<FlashCard>>{};
-  for (final c in pool) {
+  for (final c in uniqueCards) {
     var key = c.deletedAt == null
         ? FlashCard.normalizeAnswer(c.answer)
         : 'deleted:${c.id}';
@@ -110,10 +118,10 @@ SyncResult reconcileCards({
     (groups[key] ??= []).add(c);
   }
 
-  // 4. Fusionner chaque groupe.
+  // 5. Fusionner chaque groupe.
   final merged = [for (final g in groups.values) _mergeGroup(g)];
 
-  // 5. Les doublons distants deviennent des tombstones plutôt que des hard deletes.
+  // 6. Les doublons distants deviennent des tombstones plutôt que des hard deletes.
   final remoteById = {for (final c in remote) c.id: c};
   final keptIds = merged.map((c) => c.id).toSet();
   final now = DateTime.now().millisecondsSinceEpoch;

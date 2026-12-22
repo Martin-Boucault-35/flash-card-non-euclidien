@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
+import 'user_settings_fetch_result.dart';
 
 /// Service de synchronisation Supabase
 class SupabaseService {
@@ -20,10 +22,7 @@ class SupabaseService {
     }
 
     try {
-      await Supabase.initialize(
-        url: creds.url,
-        anonKey: creds.key,
-      );
+      await Supabase.initialize(url: creds.url, anonKey: creds.key);
       _client = Supabase.instance.client;
       _isInitialized = true;
       _currentUrl = creds.url;
@@ -62,10 +61,7 @@ class SupabaseService {
         await Supabase.instance.dispose();
       }
 
-      await Supabase.initialize(
-        url: creds.url,
-        anonKey: creds.key,
-      );
+      await Supabase.initialize(url: creds.url, anonKey: creds.key);
       _client = Supabase.instance.client;
       _isInitialized = true;
       _currentUrl = creds.url;
@@ -84,18 +80,53 @@ class SupabaseService {
   /// Vérifie si le service est prêt
   static bool get isReady => _isInitialized && _client != null;
 
-  /// Récupère toutes les cartes depuis Supabase
-  static Future<List<FlashCard>?> fetchRemoteCards() async {
+  @visibleForTesting
+  static void setClientForTesting(SupabaseClient? client) {
+    _client = client;
+    _isInitialized = client != null;
+  }
+
+  /// Récupère toutes les cartes, ou seulement celles modifiées depuis le curseur.
+  ///
+  /// La borne est inclusive pour ne pas manquer deux écritures partageant le
+  /// même horodatage. L'ordre stable permet de paginer au-delà de la limite
+  /// PostgREST sans omettre de cartes.
+  static Future<List<FlashCard>?> fetchRemoteCards({
+    DateTime? updatedSince,
+  }) async {
     if (!isReady) return null;
 
     try {
-      final response = await _client!.from('cards').select();
+      const pageSize = 1000;
+      final cards = <FlashCard>[];
+      var offset = 0;
 
-      return (response as List).map((row) {
-        return FlashCard.fromJson(row as Map<String, dynamic>);
-      }).toList();
-    } catch (e) {
-      print('Error fetching cards: $e');
+      while (true) {
+        final response = updatedSince == null
+            ? await _client!
+                  .from('cards')
+                  .select()
+                  .order('updated_at', ascending: true)
+                  .order('id', ascending: true)
+                  .range(offset, offset + pageSize - 1)
+            : await _client!
+                  .from('cards')
+                  .select()
+                  .gte('updated_at', updatedSince.toUtc().toIso8601String())
+                  .order('updated_at', ascending: true)
+                  .order('id', ascending: true)
+                  .range(offset, offset + pageSize - 1);
+        final rows = response as List;
+        cards.addAll(
+          rows.map((row) => FlashCard.fromJson(row as Map<String, dynamic>)),
+        );
+        if (rows.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return cards;
+    } catch (e, stackTrace) {
+      print('Error fetching cards: $e\n$stackTrace');
       return null;
     }
   }
@@ -108,7 +139,7 @@ class SupabaseService {
       await _client!.from('cards').upsert({
         'id': card.id,
         'data': card.toSyncJson(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
       });
       return true;
     } catch (e) {
@@ -122,14 +153,18 @@ class SupabaseService {
     if (!isReady || cards.isEmpty) return false;
 
     try {
-      final now = DateTime.now().toIso8601String();
-      await _client!.from('cards').upsert(
+      final now = DateTime.now().toUtc().toIso8601String();
+      await _client!
+          .from('cards')
+          .upsert(
             cards
-                .map((c) => {
-                      'id': c.id,
-                      'data': c.toSyncJson(),
-                      'updated_at': now,
-                    })
+                .map(
+                  (c) => {
+                    'id': c.id,
+                    'data': c.toSyncJson(),
+                    'updated_at': now,
+                  },
+                )
                 .toList(),
           );
       return true;
@@ -143,10 +178,9 @@ class SupabaseService {
   /// deviendra un user_id avec les vrais comptes (option A).
   static const String settingsRowId = 'default';
 
-  /// Récupère les réglages synchronisés. `null` si la ligne n'existe pas
-  /// encore, si la table est absente, ou en cas d'erreur réseau.
-  static Future<SyncedSettings?> fetchUserSettings() async {
-    if (!isReady) return null;
+  /// Récupère les réglages synchronisés; distingue une ligne absente d'un échec.
+  static Future<UserSettingsFetchResult> fetchUserSettings() async {
+    if (!isReady) return const UserSettingsFetchResult.failure();
 
     try {
       final row = await _client!
@@ -154,12 +188,15 @@ class SupabaseService {
           .select('data')
           .eq('id', settingsRowId)
           .maybeSingle();
-      final data = row?['data'];
-      if (data is! Map<String, dynamic>) return null;
-      return SyncedSettings.fromJson(data);
+      if (row == null) return const UserSettingsFetchResult.success(null);
+      final data = row['data'];
+      if (data is! Map<String, dynamic>) {
+        return const UserSettingsFetchResult.failure();
+      }
+      return UserSettingsFetchResult.success(SyncedSettings.fromJson(data));
     } catch (e) {
       print('Error fetching user settings: $e');
-      return null;
+      return const UserSettingsFetchResult.failure();
     }
   }
 
@@ -171,7 +208,7 @@ class SupabaseService {
       await _client!.from('user_settings').upsert({
         'id': settingsRowId,
         'data': settings.toJson(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
       });
       return true;
     } catch (e) {
@@ -194,10 +231,12 @@ class SupabaseService {
       var from = 0;
 
       while (true) {
-        final rows = await _client!
-            .from('ltds_questions')
-            .select('day, answer')
-            .range(from, from + pageSize - 1) as List;
+        final rows =
+            await _client!
+                    .from('ltds_questions')
+                    .select('day, answer')
+                    .range(from, from + pageSize - 1)
+                as List;
 
         for (final row in rows) {
           final m = row as Map<String, dynamic>;

@@ -1,0 +1,51 @@
+import '../models/models.dart';
+import 'supabase_service.dart';
+import 'user_settings_fetch_result.dart';
+
+export 'user_settings_fetch_result.dart';
+
+abstract class CardSyncClient {
+  bool get isReady;
+
+  Future<bool> reinitialize(SyncCredentials credentials);
+
+  Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince});
+
+  Future<bool> upsertCard(FlashCard card);
+
+  Future<bool> upsertCards(List<FlashCard> cards);
+
+  Future<UserSettingsFetchResult> fetchUserSettings();
+
+  Future<bool> upsertUserSettings(SyncedSettings settings);
+}
+
+class SupabaseCardSyncClient implements CardSyncClient {
+  const SupabaseCardSyncClient();
+
+  @override
+  bool get isReady => SupabaseService.isReady;
+
+  @override
+  Future<bool> reinitialize(SyncCredentials credentials) =>
+      SupabaseService.reinitialize(credentials);
+
+  @override
+  Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince}) =>
+      SupabaseService.fetchRemoteCards(updatedSince: updatedSince);
+
+  @override
+  Future<bool> upsertCard(FlashCard card) => SupabaseService.upsertCard(card);
+
+  @override
+  Future<bool> upsertCards(List<FlashCard> cards) =>
+      SupabaseService.upsertCards(cards);
+
+  @override
+  Future<UserSettingsFetchResult> fetchUserSettings() =>
+      SupabaseService.fetchUserSettings();
+
+  @override
+  Future<bool> upsertUserSettings(SyncedSettings settings) =>
+      SupabaseService.upsertUserSettings(settings);
+}
