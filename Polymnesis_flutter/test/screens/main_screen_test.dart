@@ -21,6 +21,9 @@
 // Ready n'a pas de Timer.periodic, donc pumpAndSettle est sûr ici. On reste sur
 // la vue Ready et on vérifie seulement son contenu.
 
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -109,6 +112,43 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('affiche le mode hors ligne quand Supabase est inaccessible', (
+      tester,
+    ) async {
+      final connectivity =
+          StreamController<List<ConnectivityResult>>.broadcast();
+      seedPrefs(
+        cards: [buildCard(id: 'a', nextReviewAt: daysFromNowMillis(5))],
+        syncCreds: {
+          'url': 'https://example.supabase.co',
+          'key': 'test-key',
+          'enabled': true,
+        },
+      );
+      final client = FakeCardSyncClient();
+      final provider = CardProvider(
+        syncClient: client,
+        connectivityChanges: connectivity.stream,
+      );
+      addTearDown(() async {
+        provider.dispose();
+        await connectivity.close();
+      });
+      await provider.initialize();
+      await tester.pumpWidget(
+        ChangeNotifierProvider<CardProvider>.value(
+          value: provider,
+          child: const MaterialApp(home: MainScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mode hors ligne'), findsNothing);
+      connectivity.add([ConnectivityResult.none]);
+      await tester.pumpAndSettle();
+      expect(find.text('Mode hors ligne'), findsOneWidget);
     });
   });
 

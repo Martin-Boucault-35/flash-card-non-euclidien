@@ -80,6 +80,20 @@ class SupabaseService {
   /// Vérifie si le service est prêt
   static bool get isReady => _isInitialized && _client != null;
 
+  /// Vérifie l'accès réel à Supabase avec une requête légère et sans effet
+  /// métier, indépendamment de la disponibilité d'une interface réseau.
+  static Future<bool> checkConnection() async {
+    if (!isReady) return false;
+
+    try {
+      await _client!.from('cards').select('id').limit(1);
+      return true;
+    } catch (e) {
+      debugPrint('Supabase connectivity check failed: $e');
+      return false;
+    }
+  }
+
   @visibleForTesting
   static void setClientForTesting(SupabaseClient? client) {
     _client = client;

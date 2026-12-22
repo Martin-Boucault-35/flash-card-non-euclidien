@@ -119,6 +119,12 @@ void main() {
       expect(cards, isNull);
     });
 
+    test('checkConnection renvoie false sans accès configuré', () async {
+      expect(SupabaseService.isReady, isFalse);
+
+      expect(await SupabaseService.checkConnection(), isFalse);
+    });
+
     test('upsertCard renvoie false sans lever', () async {
       expect(SupabaseService.isReady, isFalse);
 
@@ -133,10 +139,12 @@ void main() {
     late SupabaseClient client;
     late List<http.Request> requests;
     late List<Map<String, dynamic>> responseRows;
+    late int responseStatus;
 
     setUp(() {
       requests = [];
       responseRows = [];
+      responseStatus = 200;
       client = SupabaseClient(
         'https://example.supabase.co',
         'anon-key',
@@ -148,8 +156,10 @@ void main() {
               int.tryParse(request.url.queryParameters['limit'] ?? '') ?? 1000;
           final rows = responseRows.skip(offset).take(limit).toList();
           return http.Response(
-            jsonEncode(rows),
-            200,
+            responseStatus == 200
+                ? jsonEncode(rows)
+                : jsonEncode({'message': 'unavailable'}),
+            responseStatus,
             headers: {
               'content-type': 'application/json',
               'content-range': '*/${responseRows.length}',
@@ -164,6 +174,20 @@ void main() {
     tearDown(() async {
       SupabaseService.setClientForTesting(null);
       await client.dispose();
+    });
+
+    test('vérifie l’accès Supabase avec une requête légère', () async {
+      expect(await SupabaseService.checkConnection(), isTrue);
+      expect(requests, hasLength(1));
+      expect(requests.single.url.path, '/rest/v1/cards');
+      expect(requests.single.url.queryParameters['select'], 'id');
+      expect(requests.single.url.queryParameters['limit'], '1');
+    });
+
+    test('retourne false si Supabase ne répond pas', () async {
+      responseStatus = 503;
+
+      expect(await SupabaseService.checkConnection(), isFalse);
     });
 
     test('curseur transmis avec une borne inclusive', () async {

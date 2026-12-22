@@ -254,6 +254,25 @@ class _MainScreenState extends State<MainScreen> {
                 color: Colors.white,
               ),
             ),
+            if (provider.connectionStatus ==
+                SyncConnectionStatus.disconnected) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.amber900.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'Mode hors ligne',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.amber200,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

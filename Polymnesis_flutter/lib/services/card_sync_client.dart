@@ -9,6 +9,8 @@ abstract class CardSyncClient {
 
   Future<bool> reinitialize(SyncCredentials credentials);
 
+  Future<bool> checkConnection();
+
   Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince});
 
   Future<bool> upsertCard(FlashCard card);
@@ -29,6 +31,9 @@ class SupabaseCardSyncClient implements CardSyncClient {
   @override
   Future<bool> reinitialize(SyncCredentials credentials) =>
       SupabaseService.reinitialize(credentials);
+
+  @override
+  Future<bool> checkConnection() => SupabaseService.checkConnection();
 
   @override
   Future<List<FlashCard>?> fetchRemoteCards({DateTime? updatedSince}) =>

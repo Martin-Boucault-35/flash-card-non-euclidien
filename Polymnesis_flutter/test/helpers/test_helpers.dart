@@ -146,6 +146,8 @@ Future<CardProvider> makeInitializedProvider({
 
 class FakeCardSyncClient implements CardSyncClient {
   bool ready = false;
+  bool connectionCheckSucceeds = true;
+  int connectionCheckCalls = 0;
   bool upsertCardsSucceeds = true;
   bool upsertSettingsSucceeds = true;
   bool fetchSettingsSucceeds = true;
@@ -165,6 +167,12 @@ class FakeCardSyncClient implements CardSyncClient {
   Future<bool> reinitialize(SyncCredentials credentials) async {
     ready = credentials.enabled && credentials.isConfigured;
     return ready;
+  }
+
+  @override
+  Future<bool> checkConnection() async {
+    connectionCheckCalls++;
+    return connectionCheckSucceeds;
   }
 
   @override
