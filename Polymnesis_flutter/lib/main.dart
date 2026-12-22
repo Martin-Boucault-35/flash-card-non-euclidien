@@ -401,7 +401,7 @@ class _SyncErrorBanner extends StatelessWidget {
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
-                  'Sync indisponible — réveille Supabase sur le dashboard.',
+                  'Échec de synchronisation Supabase. Les changements restent sur cet appareil.',
                   style: TextStyle(fontSize: 13, color: AppColors.amber200),
                 ),
               ),

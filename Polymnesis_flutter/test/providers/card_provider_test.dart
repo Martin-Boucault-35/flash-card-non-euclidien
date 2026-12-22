@@ -923,7 +923,7 @@ void main() {
     });
   });
 
-  group('CardProvider - sync (chemin désactivé uniquement)', () {
+  group('CardProvider - sync', () {
     test('updateSyncCredentials(enabled:false) stocke sans toucher Supabase',
         () async {
       seedPrefs(cards: [buildCard()]);
@@ -940,6 +940,42 @@ void main() {
       final raw = await readRawPref(kSyncCredsKey);
       expect(raw, isNotNull);
       expect(raw, contains('https://x'));
+    });
+
+    test('échec d’upsert conserve la carte locale et signale la sync', () async {
+      seedPrefs(cards: [buildCard(id: 'a', answer: 'Avant')]);
+      final provider = await makeInitializedProvider();
+      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+
+      await provider.saveCard(buildCard(id: 'a', answer: 'Après'));
+
+      expect(provider.cards.single.answer, 'Après');
+      expect(provider.syncError, isTrue);
+    });
+
+    test('échec de suppression conserve la carte locale et signale la sync',
+        () async {
+      seedPrefs(cards: [buildCard(id: 'a')]);
+      final provider = await makeInitializedProvider();
+      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+
+      await provider.deleteCard('a');
+
+      expect(provider.cards.single.id, 'a');
+      expect(provider.syncError, isTrue);
+    });
+
+    test('échec de sync des réglages conserve les réglages locaux', () async {
+      seedPrefs(cards: [buildCard()]);
+      final provider = await makeInitializedProvider();
+      await provider.updateSyncCredentials(SyncCredentials(enabled: true));
+
+      await provider.updateLeitnerSettings(
+        LeitnerSettings(intervals: const [1, 5, 10]),
+      );
+
+      expect(provider.leitnerSettings.intervals, [1, 5, 10]);
+      expect(provider.syncError, isTrue);
     });
   });
 }
