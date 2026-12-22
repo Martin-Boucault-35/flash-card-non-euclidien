@@ -117,19 +117,6 @@ class SupabaseService {
     }
   }
 
-  /// Supprime une carte de Supabase
-  static Future<bool> deleteCard(String id) async {
-    if (!isReady) return false;
-
-    try {
-      await _client!.from('cards').delete().eq('id', id);
-      return true;
-    } catch (e) {
-      print('Error deleting card: $e');
-      return false;
-    }
-  }
-
   /// Upsert en lot (une seule requête) pour la réconciliation de sync.
   static Future<bool> upsertCards(List<FlashCard> cards) async {
     if (!isReady || cards.isEmpty) return false;
@@ -144,19 +131,6 @@ class SupabaseService {
       return true;
     } catch (e) {
       print('Error bulk upserting cards: $e');
-      return false;
-    }
-  }
-
-  /// Supprime en lot les cartes dont l'id est dans [ids] (doublons distants).
-  static Future<bool> deleteCards(List<String> ids) async {
-    if (!isReady || ids.isEmpty) return false;
-
-    try {
-      await _client!.from('cards').delete().inFilter('id', ids);
-      return true;
-    } catch (e) {
-      print('Error bulk deleting cards: $e');
       return false;
     }
   }

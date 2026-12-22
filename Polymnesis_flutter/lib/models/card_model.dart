@@ -41,6 +41,10 @@ class FlashCard {
   /// réconciliation de synchronisation (la version la plus récente gagne).
   final int updatedAt;
 
+  /// Horodatage (ms) de suppression logique. Les tombstones restent stockés
+  /// pour empêcher une ancienne copie distante de ressusciter la carte.
+  final int? deletedAt;
+
   /// Historique complet de la carte (création/import, montées/descentes de
   /// boîte au jeu quotidien), du plus ancien au plus récent. Pas de plafond.
   final List<CardEvent> history;
@@ -55,6 +59,7 @@ class FlashCard {
     int? nextReviewAt,
     this.acceptedAnswers = const [],
     int? updatedAt,
+    this.deletedAt,
     this.history = const [],
   })  : nextReviewAt = nextReviewAt ?? createdAt,
         updatedAt = updatedAt ?? createdAt;
@@ -70,6 +75,7 @@ class FlashCard {
     int? nextReviewAt,
     List<String>? acceptedAnswers,
     int? updatedAt,
+    int? deletedAt,
     List<CardEvent>? history,
   }) {
     return FlashCard(
@@ -82,6 +88,7 @@ class FlashCard {
       nextReviewAt: nextReviewAt ?? this.nextReviewAt,
       acceptedAnswers: acceptedAnswers ?? List.from(this.acceptedAnswers),
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       history: history ?? List.from(this.history),
     );
   }
@@ -102,6 +109,7 @@ class FlashCard {
       acceptedAnswers:
           List<String>.from(data['acceptedAnswers'] as List? ?? const []),
       updatedAt: data['updatedAt'] as int? ?? createdAt,
+      deletedAt: data['deletedAt'] as int?,
       history: (data['history'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(CardEvent.fromJson)
@@ -121,6 +129,7 @@ class FlashCard {
       'nextReviewAt': nextReviewAt,
       'acceptedAnswers': acceptedAnswers,
       'updatedAt': updatedAt,
+      'deletedAt': deletedAt,
       'history': history.map((e) => e.toJson()).toList(),
     };
   }

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:polymnesis/constants.dart';
 import 'package:polymnesis/models/models.dart';
+import 'package:polymnesis/services/storage_service.dart';
 
 import '../helpers/test_helpers.dart';
 
@@ -161,6 +162,24 @@ void main() {
 
       expect(provider.cardCount, 1);
       expect(provider.cards.single.id, 'b');
+    });
+
+    test('tombstone persistant exclu des vues et des jeux', () async {
+      seedPrefs(cards: [buildCard(id: 'a'), buildCard(id: 'b')]);
+      final provider = await makeInitializedProvider();
+
+      await provider.deleteCard('a');
+
+      expect(provider.cardCount, 1);
+      expect(provider.cards.map((card) => card.id), ['b']);
+      expect(provider.filterCards().map((card) => card.id), ['b']);
+      expect(provider.getCardsForGame([], 10).map((card) => card.id), ['b']);
+      expect(provider.getDailyCards().map((card) => card.id), ['b']);
+      expect(StorageService.loadCards().singleWhere((card) => card.id == 'a')
+          .deletedAt, isNotNull);
+
+      final restarted = await makeInitializedProvider();
+      expect(restarted.cards.map((card) => card.id), ['b']);
     });
 
     test('id inconnu => aucune modification', () async {
@@ -953,7 +972,7 @@ void main() {
       expect(provider.syncError, isTrue);
     });
 
-    test('échec de suppression conserve la carte locale et signale la sync',
+    test('échec de suppression conserve le tombstone local et signale la sync',
         () async {
       seedPrefs(cards: [buildCard(id: 'a')]);
       final provider = await makeInitializedProvider();
@@ -961,7 +980,11 @@ void main() {
 
       await provider.deleteCard('a');
 
-      expect(provider.cards.single.id, 'a');
+      expect(provider.cards, isEmpty);
+      expect(
+        StorageService.loadCards().singleWhere((card) => card.id == 'a').deletedAt,
+        isNotNull,
+      );
       expect(provider.syncError, isTrue);
     });
 

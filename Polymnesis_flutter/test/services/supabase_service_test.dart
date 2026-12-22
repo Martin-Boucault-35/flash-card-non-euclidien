@@ -14,7 +14,7 @@ import '../helpers/test_helpers.dart';
 ///    (url/key vides) même avec `enabled:true`.
 ///  - [SupabaseService.reinitialize] refuse de même les credentials
 ///    désactivés / non configurés.
-///  - [SupabaseService.fetchRemoteCards] / [upsertCard] / [deleteCard]
+///  - [SupabaseService.fetchRemoteCards] / [upsertCard]
 ///    renvoient `null`/`false` SANS lever d'exception quand le service
 ///    n'est pas prêt.
 ///
@@ -117,12 +117,5 @@ void main() {
       expect(ok, isFalse);
     });
 
-    test('deleteCard renvoie false sans lever', () async {
-      expect(SupabaseService.isReady, isFalse);
-
-      final ok = await SupabaseService.deleteCard('c1');
-
-      expect(ok, isFalse);
-    });
   });
 }
